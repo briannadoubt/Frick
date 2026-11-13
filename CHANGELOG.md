@@ -7,6 +7,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+- Rust store: add bounded, cross-tenant/single-app atomic native object batches with exact version checks, SQLite/PostgreSQL transactional rollback, commit-only notifications, and single-row versioned reads.
+
 ## 0.9.0 — 2026-06-23
 
 Lockstep re-cut that returns the whole stack to one version. The 0.7.0 cut
