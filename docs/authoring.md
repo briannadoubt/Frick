@@ -444,3 +444,22 @@ Deletes produce no events. Successful upserts/deletes notify listeners only afte
 commit with frozen committed payloads. Notifications/projectors remain best-effort,
 not a durable outbox. These APIs do not run route authorization or policy hooks:
 the trusted host must authorize every affected tenant and app before invoking them.
+
+### Password-auth availability and logout
+
+The built-in auth limiter retains at most 8192 fixed-size identity digests and
+expires fixed-window buckets. At capacity, new identities are rejected until
+capacity expires; existing identities retain their own attempt budgets. This is
+an in-process defense, not a distributed or client-IP limiter. Hosts should add
+fair ingress admission controls rather than relying on a shared global quota.
+
+Logout returns an internal-error response if deleting the durable session fails.
+Clients must not claim server-side revocation succeeded after that failure or a
+transport timeout; retain an explicit retry/reconciliation path. An already
+absent token remains an idempotent successful logout. No account or session
+migration is required.
+
+Email/password signup does not prove ownership of the supplied email address.
+Hosts requiring verified identity must add an actual confirmation delivery/proof
+flow, or restrict enrollment to operator-approved identities and invitations;
+operator approval alone must not be presented as email verification.
