@@ -51,3 +51,6 @@ pub use stores::search::{
     DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT, SEARCH_ADAPTER_ID, SearchFilterValue, SearchHit,
     SearchOp, SearchQueryResult,
 };
+
+mod object_batch;
+pub use object_batch::{ObjectBatchResult, ObjectMutation, VersionedObject};

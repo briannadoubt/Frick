@@ -320,7 +320,7 @@ pub struct PruneResult {
 /// lifetime-borrowing data-plane stores on demand.
 pub struct FrickStore {
     /// The validated schema (TS `readonly schema`).
-    schema: FrickSchema,
+    pub(crate) schema: FrickSchema,
     /// The shared async storage driver. `Arc` so the `Arc`-owning sub-stores
     /// and the data-plane borrow-views share one connection.
     driver: Arc<SqlDriver>,
@@ -376,7 +376,7 @@ pub struct FrickStore {
 
     /// Determinism seams (§7). Production wires [`SystemClock`] / [`OsIdGen`];
     /// tests inject fixed/seeded variants.
-    clock: Box<dyn Clock>,
+    pub(crate) clock: Box<dyn Clock>,
     id_gen: Box<dyn IdGen>,
 
     /// Single optional store-write consumer (the sync gateway), set via
@@ -828,7 +828,7 @@ impl FrickStore {
     /// lock across the (synchronous) projector call or the (async) SQL. Any
     /// failure is logged (`frick.search`) and swallowed: a search hiccup must
     /// never fail the originating write (map 03 §13).
-    async fn run_search_projector(&self, tenant_id: &str, event: &FrickStoreWriteEvent) {
+    pub(crate) async fn run_search_projector(&self, tenant_id: &str, event: &FrickStoreWriteEvent) {
         // The SQLite arm is FTS5-backed. The Postgres `tsvector` arm is a
         // documented FR-242-style follow-up; no-op there rather than failing.
         if self.driver.dialect() != SqlDialect::Sqlite {
@@ -963,6 +963,21 @@ impl FrickStore {
     /// is caught + logged (`frick.store.write_listener_failed`); a fan-out
     /// hiccup must never tear down the originating write (TS
     /// `#notifyWriteListener`).
+    pub(crate) fn notify_batch_event(&self, event: &FrickStoreWriteEvent) {
+        if let FrickStoreWriteEvent::ObjectUpsert {
+            tenant_id,
+            app_id,
+            object_type,
+            object_id,
+            object,
+            ..
+        } = event
+        {
+            self.notify_projection_object_upsert(tenant_id, app_id, object_type, object_id, object);
+        }
+        self.notify_write_listener(event);
+    }
+
     fn notify_write_listener(&self, event: &FrickStoreWriteEvent) {
         let Ok(slot) = self.write_listener.lock() else {
             return;

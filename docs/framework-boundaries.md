@@ -105,3 +105,11 @@ Regenerate design artifacts with `pnpm design:generate`.
 ## Current Contract Rule
 
 If a real app would need to import code from a demo app or deep internal path, that behavior belongs in a framework package or a documented extension point before release.
+
+The Rust store's atomic object-batch API is a generic trusted-host persistence
+primitive, not a product command router. It owns native packing/encryption,
+app-ownership checks, exact version preconditions and transactional writes.
+Products own authorization, cross-record invariants, snapshot revision protocols,
+idempotency receipts and migrations; they must not expose arbitrary batches to
+untrusted clients. Existing single-object and generic SQL transaction APIs retain
+their previous semantics.
