@@ -467,11 +467,7 @@ fn sqlite_all(
 ) -> Result<Vec<SqlRow>, StoreError> {
     let connection = lock(connection)?;
     let mut statement = connection.prepare(sql).map_err(StoreError::sqlite)?;
-    let column_names: Vec<String> = statement
-        .column_names()
-        .iter()
-        .map(ToString::to_string)
-        .collect();
+    let column_names: Vec<String> = statement.column_names().map(ToString::to_string).collect();
     let mut rows = statement
         .query(rusqlite::params_from_iter(params.iter()))
         .map_err(StoreError::sqlite)?;
