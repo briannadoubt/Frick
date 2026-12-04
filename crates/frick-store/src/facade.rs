@@ -178,11 +178,12 @@ pub struct FrickStoreOptions {
     /// [`crate::stores::devtools_events::DEFAULT_DEVTOOLS_EVENTS_MAX_ROWS`].
     pub devtools_events_max_rows: Option<i64>,
     /// At-rest value encryption engine (AURA-328). `None` ⇒ resolve from the
-    /// environment via [`AtRestEncryption::from_env`] (`FRICK_STORE_KEY`,
-    /// fallback `FRICK_AT_REST_KEY`); with no key configured the store runs
-    /// plaintext exactly as before. Inject an explicit engine here to use a
-    /// non-env [`crate::encryption::KeyProvider`] (for example a cloud KMS)
-    /// or to pin keys in tests without touching process environment.
+    /// environment via [`AtRestEncryption::from_env`]. Production can resolve
+    /// through `FRICK_STORE_KMS_COMMAND`; development/migration can use
+    /// `FRICK_STORE_KEY` (fallback `FRICK_AT_REST_KEY`). With no provider the
+    /// store runs plaintext exactly as before. Inject an explicit engine here
+    /// to use another [`crate::encryption::KeyProvider`] or to pin keys in
+    /// tests without touching process environment.
     pub encryption: Option<Arc<AtRestEncryption>>,
 }
 
@@ -1582,16 +1583,26 @@ impl FrickStore {
 
     // ---- §7.5 schema identity --------------------------------------------
 
-    /// Record the schema identity row (§7.5): `INSERT OR IGNORE INTO
-    /// schema_versions (schema_hash, manifest, created_at)` with
+    /// Record the schema identity row (§7.5), ignoring an already-recorded
+    /// hash with the active dialect's conflict syntax, and storing
     /// `manifest = msgpack(encode(schema))`.
     async fn record_schema(&self) -> Result<(), StoreError> {
         let manifest = encode_packed(&self.schema)?;
         let created_at = iso_from_epoch_ms(self.clock.now_ms());
+        let sql = match self.driver.dialect() {
+            SqlDialect::Sqlite => {
+                "INSERT OR IGNORE INTO schema_versions (schema_hash, manifest, created_at)
+                  VALUES (?, ?, ?)"
+            }
+            SqlDialect::Postgres => {
+                "INSERT INTO schema_versions (schema_hash, manifest, created_at)
+                  VALUES (?, ?, ?)
+                  ON CONFLICT (schema_hash) DO NOTHING"
+            }
+        };
         self.driver
             .run(
-                "INSERT OR IGNORE INTO schema_versions (schema_hash, manifest, created_at)
-                  VALUES (?, ?, ?)",
+                sql,
                 &[
                     self.schema.hash.as_str().into(),
                     manifest.into(),
@@ -1604,7 +1615,12 @@ impl FrickStore {
 
     /// List applied migrations from the ledger (TS `listAppliedMigrations`).
     pub async fn list_applied_migrations(&self) -> Result<Vec<AppliedMigrationRow>, StoreError> {
-        migrations::list_applied_migrations(&self.driver).await
+        match self.driver.dialect() {
+            SqlDialect::Sqlite => migrations::list_applied_migrations(&self.driver).await,
+            SqlDialect::Postgres => {
+                migrations::list_applied_migrations_postgres(&self.driver).await
+            }
+        }
     }
 
     /// Cheap liveness probe (TS `pingDatabase`): `SELECT 1`.

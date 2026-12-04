@@ -43,6 +43,7 @@ use base64::engine::general_purpose::STANDARD;
 use frick_protocol::Value;
 use p256::ecdsa::signature::{Signer, Verifier};
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
+use p256::elliptic_curve::Generate;
 use p256::pkcs8::DecodePrivateKey;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -228,7 +229,7 @@ impl SealedSenderState {
     #[must_use]
     pub fn ephemeral(cert_ttl_ms: i64) -> Self {
         Self {
-            signing: SigningKey::random(&mut rand::rngs::OsRng),
+            signing: SigningKey::generate(),
             cert_ttl_ms,
         }
     }
@@ -244,7 +245,7 @@ impl SealedSenderState {
     pub fn public_key_bytes(&self) -> Vec<u8> {
         self.signing
             .verifying_key()
-            .to_encoded_point(false)
+            .to_sec1_point(false)
             .as_bytes()
             .to_vec()
     }
@@ -921,7 +922,7 @@ mod tests {
 
     #[test]
     fn pinned_pem_key_survives_config_round_trip() {
-        let signing = SigningKey::random(&mut rand::rngs::OsRng);
+        let signing = SigningKey::generate();
         let pem = signing
             .to_pkcs8_pem(p256::pkcs8::LineEnding::LF)
             .unwrap()
@@ -938,7 +939,7 @@ mod tests {
         assert_eq!(state.cert_ttl_ms(), 60_000);
         assert_eq!(
             state.public_key_bytes(),
-            signing.verifying_key().to_encoded_point(false).as_bytes()
+            signing.verifying_key().to_sec1_point(false).as_bytes()
         );
 
         // Malformed PEM fails loudly.
