@@ -68,7 +68,7 @@ use crate::object_visibility::{
 };
 use crate::principal::{DEFAULT_APP_ID, Principal};
 use crate::projections::ProjectionRegistry;
-use crate::session::principal_from_active_session_token;
+use crate::session::principal_from_authorized_session_token;
 
 /// WebSocket close codes used by the gateway (`src/sync/gateway.ts`,
 /// `src/sync/wire.ts`).
@@ -538,7 +538,7 @@ async fn upgrade(
     let bearer = bearer_token(&headers);
     let now_ms = now_ms();
     let principal = match &bearer {
-        Some(token) => principal_from_active_session_token(&hub.state.store, token, now_ms)
+        Some(token) => principal_from_authorized_session_token(hub.state.as_ref(), token, now_ms)
             .await
             .ok(),
         None => None,
@@ -819,7 +819,7 @@ async fn handle_hello(hub: &Arc<GatewayHub>, id: u64, payload: HelloPayload) -> 
     let now_ms = now_ms();
     let mut authed: Option<Principal> = None;
     if let Some(token) = &payload.session_token {
-        match principal_from_active_session_token(&hub.state.store, token, now_ms).await {
+        match principal_from_authorized_session_token(hub.state.as_ref(), token, now_ms).await {
             Ok(principal) => {
                 // Re-Hello with a principal mismatching the connection's → forbidden.
                 if let Some(existing) = connection_principal(hub, id)
@@ -1491,7 +1491,11 @@ async fn handle_object_upsert(
         return false;
     }
 
-    let decision = decide_baseline(
+    // Keep live object writes on the same tightening-only policy pipeline as
+    // HTTP object writes and stream appends. Without this hook stage, a client
+    // can bypass app-owned authorization simply by using ObjectUpsert over the
+    // sync socket (the normal SDK path).
+    let baseline = decide_baseline(
         &principal,
         Action::ObjectWrite,
         &ResourceContext {
@@ -1499,6 +1503,36 @@ async fn handle_object_upsert(
             owner_user_id: None,
         },
     );
+    let decision = apply_policy_hooks(
+        baseline,
+        &PolicyInput {
+            principal: &principal,
+            action: Action::ObjectWrite,
+            resource: PolicyResource {
+                kind: "object",
+                name: Some(payload.object_type.clone()),
+                key: Some(payload.object_id.clone()),
+                event: None,
+                owner_id: None,
+                tenant_id: principal.tenant_id.clone(),
+            },
+            context: Some(&payload.value),
+        },
+        &hub.state.policy_hooks,
+    )
+    .await;
+    // Match the HTTP object-write pipeline: an active per-record write grant
+    // may relax only the two grant-relaxable denial reasons. Store failures
+    // fail closed by preserving the hook denial.
+    let decision = crate::routes::objects::relax_object_write_with_grants(
+        &hub.state,
+        &principal,
+        &payload.object_type,
+        &payload.object_id,
+        decision.clone(),
+    )
+    .await
+    .unwrap_or(decision);
     if let Decision::Deny {
         reason,
         public_message,
@@ -1851,7 +1885,9 @@ async fn enqueue_ringing_push(
     let now_ms = now_ms();
     let created_by = room.created_by.as_str();
     let title = "Incoming call".to_string();
-    let body = format!("{created_by} is calling you");
+    // Safe fallback for platforms that cannot render client-side. The caller
+    // id remains opaque routing metadata and must not become lock-screen text.
+    let body = "Someone is calling you".to_string();
 
     for invite in invites {
         let data = Value::Map(vec![
@@ -1862,6 +1898,11 @@ async fn enqueue_ringing_push(
                 Value::from(room.conversation_id.as_str()),
             ),
             (Value::from("createdBy"), Value::from(created_by)),
+            (Value::from("callerId"), Value::from(created_by)),
+            (Value::from("kind"), Value::from(room.kind.as_str())),
+            // Android must receive a high-priority data-only message so Play
+            // Services does not bypass FirebaseMessagingService in background.
+            (Value::from("clientRendered"), Value::from(true)),
         ]);
         let intent = FrickNotificationIntent {
             intent: "call.ringing".to_string(),
@@ -2922,7 +2963,7 @@ async fn active_principal_for_frame(
     };
 
     if let Some(token) = token {
-        match principal_from_active_session_token(&hub.state.store, &token, now_ms()).await {
+        match principal_from_authorized_session_token(hub.state.as_ref(), &token, now_ms()).await {
             Ok(active) => {
                 if !same_principal(&principal, &active) {
                     send_auth_nack(

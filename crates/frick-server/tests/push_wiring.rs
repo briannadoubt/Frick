@@ -108,6 +108,7 @@ fn recording_seams(apns: Arc<RecordingApnsTransport>) -> BootSeams {
         // take the production default.
         jwks_provider: BootSeams::production().jwks_provider,
         auth_lifecycle: Arc::new(frick_server::NoopAuthLifecycle),
+        session_authorization: Arc::new(frick_server::AllowActiveSessions),
         // FR-272: no blob processors for the push wiring tests.
         blob_processors: Vec::new(),
         // FR-296: no policy hooks for the push wiring tests.
@@ -144,10 +145,11 @@ async fn boot_registers_push_deliver_handler() {
         server.jobs.resolve(PUSH_DELIVER_JOB_TYPE).is_some(),
         "push.deliver must resolve to a real handler"
     );
-    // The adapter registry holds all four platforms (the three live adapters +
-    // the default `test` adapter).
+    // The adapter registry holds all five platforms (ordinary APNs and
+    // purpose-limited PushKit, the other live adapters, plus `test`).
     for platform in [
         PushPlatform::Apns,
+        PushPlatform::ApnsVoip,
         PushPlatform::Fcm,
         PushPlatform::WebPush,
         PushPlatform::Test,

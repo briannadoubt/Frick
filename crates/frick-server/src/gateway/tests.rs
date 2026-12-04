@@ -17,6 +17,7 @@ use crate::boot::create_frick_server;
 use crate::config::{FrickConfig, load_frick_config};
 use crate::http::AppStateInner;
 use crate::principal::DEFAULT_TENANT_ID;
+use crate::session::principal_from_active_session_token;
 
 // ---- pure unit tests (no socket) --------------------------------------------
 
@@ -1107,10 +1108,10 @@ async fn create_call_enqueues_a_ringing_push_per_invitee() {
         assert_eq!(intent.tenant_id, tenant_id);
         assert_eq!(intent.recipient_user_ids.len(), 1);
         let recipient = intent.recipient_user_ids[0].clone();
-        // Title/body reference the creator.
+        // The visible fallback never exposes an opaque account id.
         assert_eq!(intent.body.title.as_deref(), Some("Incoming call"));
-        assert_eq!(intent.body.body.as_deref(), Some("alice is calling you"));
-        // data carries { type, callId, conversationId, createdBy }.
+        assert_eq!(intent.body.body.as_deref(), Some("Someone is calling you"));
+        // Data carries the client-rendered metadata-only call route.
         let Some(Value::Map(data)) = intent.body.data.as_ref() else {
             panic!("ringing push must carry a data map");
         };
@@ -1123,6 +1124,11 @@ async fn create_call_enqueues_a_ringing_push_per_invitee() {
         assert_eq!(field("callId"), Some("call-1"));
         assert_eq!(field("conversationId"), Some("conv-9"));
         assert_eq!(field("createdBy"), Some("alice"));
+        assert_eq!(field("callerId"), Some("alice"));
+        assert_eq!(field("kind"), Some("video"));
+        assert!(data.iter().any(|(key, value)| {
+            key.as_str() == Some("clientRendered") && value == &Value::from(true)
+        }));
         // Ringing pushes for one call are grouped by the call id.
         assert_eq!(intent.thread_id.as_deref(), Some("call-1"));
         recipients.push(recipient);
@@ -1440,6 +1446,9 @@ async fn test_hub_full(
         notification_router: push.router,
         email_router: std::sync::Arc::new(crate::email::EmailRouter::noop()),
         auth_lifecycle: std::sync::Arc::new(crate::auth_lifecycle::NoopAuthLifecycle),
+        session_authorization: std::sync::Arc::new(
+            crate::session_authorization::AllowActiveSessions,
+        ),
         apps,
         gateway: std::sync::OnceLock::new(),
         calls,
@@ -1745,8 +1754,9 @@ impl crate::authz::PolicyHook for DenyObjectReadOfType {
     fn evaluate<'a>(
         &'a self,
         input: &'a crate::authz::PolicyInput<'a>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<crate::authz::Decision>> + Send + 'a>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Option<crate::authz::Decision>> + Send + 'a>,
+    > {
         Box::pin(async move {
             let denies = input.action == crate::authz::Action::ObjectRead
                 && input.resource.name.as_deref() == Some(self.object_type.as_str());
@@ -1756,6 +1766,115 @@ impl crate::authz::PolicyHook for DenyObjectReadOfType {
             })
         })
     }
+}
+
+/// Tightening hook used to prove live SDK writes do not bypass the application
+/// policy pipeline that already protects HTTP object writes.
+struct DenyObjectWriteOfType {
+    object_type: String,
+}
+
+impl crate::authz::PolicyHook for DenyObjectWriteOfType {
+    fn evaluate<'a>(
+        &'a self,
+        input: &'a crate::authz::PolicyInput<'a>,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Option<crate::authz::Decision>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            let denies = input.action == crate::authz::Action::ObjectWrite
+                && input.resource.name.as_deref() == Some(self.object_type.as_str())
+                && input.context.is_some();
+            denies.then(|| crate::authz::Decision::Deny {
+                reason: crate::authz::DenyReason::NotAuthorizedForResource,
+                public_message: "type write gated".to_string(),
+            })
+        })
+    }
+}
+
+#[test]
+fn object_upsert_runs_policy_hooks_before_writing() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let hub = test_hub_with_hooks(
+            note_schema(),
+            vec![std::sync::Arc::new(DenyObjectWriteOfType {
+                object_type: "Note".into(),
+            })],
+        )
+        .await;
+        let (id, mut rx) = register_test_connection(
+            &hub,
+            Some(tenant_principal("user-ada", DEFAULT_TENANT_ID)),
+            None,
+        );
+        let frame = FrickFrame::ObjectUpsert(ObjectUpsertPayload {
+            request_id: "req-policy-deny".into(),
+            object_type: "Note".into(),
+            object_id: "n-denied".into(),
+            value: note_value("n-denied", "must not persist"),
+            expected_version: None,
+        });
+
+        let closed = super::handle_raw_frame(&hub, id, &encode_frame(&frame).unwrap()).await;
+        assert!(!closed);
+        let super::Outbound::Frame(bytes) = rx.try_recv().expect("policy nack") else {
+            panic!("expected a frame");
+        };
+        let FrickFrame::Nack(nack) = decode_frame(&bytes).unwrap() else {
+            panic!("expected policy nack");
+        };
+        assert_eq!(nack.request_id, "req-policy-deny");
+        assert_eq!(nack.error.code, FrickErrorCode::AuthForbidden);
+        assert_eq!(nack.error.message, "type write gated");
+        assert!(
+            hub.state
+                .store
+                .objects()
+                .read(DEFAULT_TENANT_ID, "Note", "n-denied", DEFAULT_APP_ID)
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        hub.state
+            .store
+            .grants()
+            .create(&frick_store::stores::grant::CreateGrantArgs {
+                id: "grant-policy-write".into(),
+                tenant_id: DEFAULT_TENANT_ID.into(),
+                owner_user_id: "owner".into(),
+                record_type: "Note".into(),
+                record_id: "n-granted".into(),
+                grantee_user_id: "user-ada".into(),
+                permission: "write".into(),
+                created_at: "1970-01-01T00:00:00.000Z".into(),
+            })
+            .await
+            .unwrap();
+        let granted = FrickFrame::ObjectUpsert(ObjectUpsertPayload {
+            request_id: "req-policy-granted".into(),
+            object_type: "Note".into(),
+            object_id: "n-granted".into(),
+            value: note_value("n-granted", "grant relaxes the denial"),
+            expected_version: None,
+        });
+        super::handle_raw_frame(&hub, id, &encode_frame(&granted).unwrap()).await;
+        let super::Outbound::Frame(bytes) = rx.try_recv().expect("granted ack") else {
+            panic!("expected a frame");
+        };
+        assert!(matches!(decode_frame(&bytes).unwrap(), FrickFrame::Ack(_)));
+        assert!(
+            hub.state
+                .store
+                .objects()
+                .read(DEFAULT_TENANT_ID, "Note", "n-granted", DEFAULT_APP_ID)
+                .await
+                .unwrap()
+                .is_some()
+        );
+    });
 }
 
 /// FR-296 gateway bypass closed: a registered hook that denies `ObjectRead` of a

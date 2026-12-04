@@ -7,9 +7,17 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
-- Auth: report logout failure when durable session revocation fails; bound and expire auth-attempt buckets without evicting active account budgets.
+### Added
 
-- Rust store: add bounded, cross-tenant/single-app atomic native object batches with exact version checks, SQLite/PostgreSQL transactional rollback, commit-only notifications, and single-row versioned reads.
+- **Rust store: atomic native object batches for trusted server commands.** Bounded, cross-tenant/single-app batches with exact version checks, SQLite/PostgreSQL transactional rollback, commit-only notifications, and single-row versioned reads.
+
+### Fixed
+
+- **Postgres-backed servers now complete full store startup and report ready.** Schema identity recording uses `ON CONFLICT DO NOTHING` on Postgres instead of emitting SQLite-only `INSERT OR IGNORE`; migration-ledger reads dispatch to the Postgres query instead of returning `migrations_unavailable`; and the live Postgres suite now opens the complete `FrickStore` facade twice to cover identity recording, readiness data, and idempotent restart.
+- **Sync-socket object upserts now run application policy hooks.** `ObjectUpsert` frames use the same tightening-only `object.write` hook pipeline as HTTP object writes before anything reaches storage, closing a path where normal SDK writes could bypass app-owned authorization rules.
+- **Rust server OTLP traces now contain real request spans.** The Axum router emits one cardinality-safe server span per matched route, continues valid incoming W3C `traceparent` context, and records the response status. The programmatic HTTP exporter now also appends `/v1/traces` to the documented base endpoint (while accepting an already signal-specific URL), and its dedicated batch thread uses reqwest's blocking rustls client instead of panicking when an async resolver finds no Tokio reactor.
+- **React call state remains live under StrictMode.** `useCallState` now creates and disposes its composed room/participant subscriptions inside the effect lifecycle, so React's development-only setup/cleanup replay cannot leave the hook attached to an already-disposed signal. Switching clients or call ids also returns an empty snapshot until the replacement subscription is installed instead of briefly exposing stale state.
+- **Logout reports failure when durable session revocation fails**, and auth-attempt buckets are now bounded and expire without evicting active account budgets.
 
 ## 0.9.0 — 2026-06-23
 

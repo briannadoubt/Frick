@@ -57,7 +57,7 @@ uuid = { workspace = true }
 #   encoding (push/webpush_adapter.rs, §3.9).
 aes-gcm = "0.10"
 hkdf = "0.12"
-p256 = { version = "0.13", features = ["ecdh", "ecdsa", "pem"] }
+p256 = { version = "0.14", features = ["ecdh", "ecdsa", "getrandom", "pem"] }
 # Call E2EE key exchange (FR-289, calls/e2ee.rs). Pure-Rust X25519 ECDH +
 # ChaCha20-Poly1305 AEAD for the per-call media key, per-recipient sealed
 # envelopes, and the sender-key relay envelope. No native/C deps.
@@ -92,6 +92,7 @@ anyhow = { workspace = true }
 # Hex-encode a SHA-256 digest to pin the derivative content-hash envelope in the
 # blob-processor tests (the prod hashing lives in `frick-store`). Dev-only.
 hex = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tempfile = { workspace = true }
 tower = { workspace = true }
 # Real WebSocket client for the gateway round-trip tests. Pinned to the
