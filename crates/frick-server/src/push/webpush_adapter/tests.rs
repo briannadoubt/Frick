@@ -270,7 +270,7 @@ fn validate_token_rejects_unsafe_and_accepts_safe() {
 #[test]
 fn encrypt_round_trips_through_ece_decrypt() {
     use p256::SecretKey;
-    use p256::elliptic_curve::sec1::ToEncodedPoint;
+    use p256::elliptic_curve::sec1::ToSec1Point;
 
     let payload = br#"{"intent":"message.new","title":"Hi"}"#;
     let envelope = encrypt_web_push_payload(payload, P256DH, AUTH).unwrap();
@@ -283,7 +283,7 @@ fn encrypt_round_trips_through_ece_decrypt() {
     // envelope is a valid RFC 8291 message the browser would accept.
     let ua_private = URL_SAFE_NO_PAD.decode(UA_PRIVATE).unwrap();
     let ua_secret = SecretKey::from_slice(&ua_private).unwrap();
-    let ua_public = ua_secret.public_key().to_encoded_point(false);
+    let ua_public = ua_secret.public_key().to_sec1_point(false);
     let components = ece::EcKeyComponents::new(ua_private.clone(), ua_public.as_bytes().to_vec());
     let auth = URL_SAFE_NO_PAD.decode(AUTH).unwrap();
 
