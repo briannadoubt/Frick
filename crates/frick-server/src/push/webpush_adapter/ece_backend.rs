@@ -23,8 +23,9 @@ use ece::crypto::{Cryptographer, EcKeyComponents, LocalKeyPair, RemotePublicKey}
 use ece::{Error as EceError, Result as EceResult};
 use hkdf::Hkdf;
 use p256::ecdh::diffie_hellman;
-use p256::elliptic_curve::sec1::{FromEncodedPoint, ToEncodedPoint};
-use p256::{EncodedPoint, PublicKey, SecretKey};
+use p256::elliptic_curve::Generate;
+use p256::elliptic_curve::sec1::ToSec1Point;
+use p256::{PublicKey, SecretKey};
 use rand::RngCore;
 use sha2::Sha256;
 
@@ -73,19 +74,13 @@ impl RemotePublicKey for RemoteP256 {
 pub(super) struct EceCryptographer;
 
 fn import_public(raw: &[u8]) -> EceResult<PublicKey> {
-    let point = EncodedPoint::from_bytes(raw).map_err(|_| EceError::InvalidKeyLength)?;
-    Option::<PublicKey>::from(PublicKey::from_encoded_point(&point))
-        .ok_or(EceError::InvalidKeyLength)
+    PublicKey::from_sec1_bytes(raw).map_err(|_| EceError::InvalidKeyLength)
 }
 
 impl Cryptographer for EceCryptographer {
     fn generate_ephemeral_keypair(&self) -> EceResult<Box<dyn LocalKeyPair>> {
-        let secret = SecretKey::random(&mut rand::rngs::OsRng);
-        let public_raw = secret
-            .public_key()
-            .to_encoded_point(false)
-            .as_bytes()
-            .to_vec();
+        let secret = SecretKey::generate();
+        let public_raw = secret.public_key().to_sec1_point(false).as_bytes().to_vec();
         Ok(Box::new(LocalP256 { secret, public_raw }))
     }
 
