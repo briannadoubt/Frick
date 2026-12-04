@@ -198,24 +198,47 @@ impl StoreProvider for AppStateInner {
     }
 }
 
-/// Fixed-window auth-attempt counter, keyed `route\0tenantId\0identity`
-/// (`src/server.ts:3030-3072`). 30 attempts / 300 s by default.
+/// Fixed-window auth-attempt counter, keyed by a digest of
+/// `route\0tenantId\0identity`. 30 attempts / 300 s by default.
+/// Active buckets are never evicted to admit new identities: at capacity,
+/// new identities fail closed until a window expires.
 #[derive(Debug, Default)]
 pub struct AuthLimiter {
-    windows: HashMap<String, (i64, u32)>,
+    windows: HashMap<[u8; 32], (i64, u32)>,
+    next_sweep_ms: i64,
 }
 
+const MAX_AUTH_WINDOWS: usize = 8192;
+
 impl AuthLimiter {
-    /// Record an attempt; returns `true` when it is allowed (under the cap),
-    /// `false` when the window is exhausted. `now_ms` and the window/limit
-    /// come from the caller (config limits).
+    /// Record an attempt, retaining account-specific budgets independently.
+    /// Fixed-size digest keys and a hard cardinality cap bound retained memory.
     pub fn check(&mut self, key: &str, now_ms: i64, window_ms: i64, limit: u32) -> bool {
-        let entry = self.windows.entry(key.to_string()).or_insert((now_ms, 0));
-        if now_ms - entry.0 >= window_ms {
-            *entry = (now_ms, 0);
+        use sha2::{Digest, Sha256};
+        if now_ms >= self.next_sweep_ms {
+            self.windows.retain(|_, (expires, _)| *expires > now_ms);
+            self.next_sweep_ms = now_ms.saturating_add(window_ms.clamp(1, 60_000));
         }
-        entry.1 += 1;
-        entry.1 <= limit
+        let key: [u8; 32] = Sha256::digest(key.as_bytes()).into();
+        // A capacity sweep also reclaims windows that expired between sweeps.
+        if !self.windows.contains_key(&key) && self.windows.len() >= MAX_AUTH_WINDOWS {
+            self.windows.retain(|_, (expires, _)| *expires > now_ms);
+            if self.windows.len() >= MAX_AUTH_WINDOWS {
+                return false;
+            }
+        }
+        let entry = self
+            .windows
+            .entry(key)
+            .or_insert((now_ms.saturating_add(window_ms.max(1)), 0));
+        if now_ms >= entry.0 {
+            *entry = (now_ms.saturating_add(window_ms.max(1)), 0);
+        }
+        if entry.1 >= limit {
+            return false;
+        }
+        entry.1 = entry.1.saturating_add(1);
+        true
     }
 }
 
@@ -295,4 +318,49 @@ pub fn no_store_headers() -> [(header::HeaderName, &'static str); 2] {
         (header::CACHE_CONTROL, "no-store"),
         (header::PRAGMA, "no-cache"),
     ]
+}
+
+#[cfg(test)]
+mod auth_limiter_tests {
+    use super::{AuthLimiter, MAX_AUTH_WINDOWS};
+    #[test]
+    fn account_windows_are_independent_and_reset_at_expiry() {
+        let mut l = AuthLimiter::default();
+        assert!(l.check("login\0tenant\0alice", 100, 10, 2));
+        assert!(l.check("login\0tenant\0alice", 100, 10, 2));
+        assert!(!l.check("login\0tenant\0alice", 109, 10, 2));
+        assert!(l.check("login\0tenant\0bob", 109, 10, 2));
+        assert!(l.check("login\0other\0alice", 109, 10, 2));
+        assert!(l.check("signup\0tenant\0alice", 109, 10, 2));
+        assert!(l.check("login\0tenant\0alice", 110, 10, 2));
+    }
+    #[test]
+    fn cardinality_is_bounded_without_eviction_or_budget_reset() {
+        let mut l = AuthLimiter::default();
+        for i in 0..MAX_AUTH_WINDOWS {
+            assert!(l.check(&format!("identity-{i}"), 100, 1000, 2));
+        }
+        for i in 0..100 {
+            assert!(!l.check(&format!("overflow-{i}"), 101, 1000, 2));
+        }
+        assert_eq!(l.windows.len(), MAX_AUTH_WINDOWS);
+        assert!(l.check("identity-0", 101, 1000, 2));
+        assert!(!l.check("identity-0", 101, 1000, 2));
+        assert!(l.check("new-after-expiry", 1100, 1000, 2));
+        assert_eq!(l.windows.len(), 1);
+    }
+    #[test]
+    fn capacity_sweep_reclaims_early_expiry_and_counts_saturate() {
+        let mut l = AuthLimiter::default();
+        assert!(l.check("long", 100, 60_000, u32::MAX));
+        for i in 1..MAX_AUTH_WINDOWS {
+            assert!(l.check(&format!("short-{i}"), 100, 1, 2));
+        }
+        assert!(l.check("new", 101, 1000, 2));
+        assert_eq!(l.windows.len(), 2);
+        for (_, count) in l.windows.values_mut() {
+            *count = u32::MAX;
+        }
+        assert!(!l.check("new", 102, 1000, 2));
+    }
 }

@@ -422,3 +422,44 @@ The templates are inlined as TypeScript modules under
 `@fricken/*` releases. To upgrade an existing scaffold, bump the dependency
 pins in your app's `package.json` and re-run `frick schema check` to catch
 any drift; we do not currently ship an automatic re-scaffold path.
+
+### Atomic native object commands (Rust host)
+
+Trusted server handlers can use `FrickStore::apply_object_batch(app_id, mutations,
+writer_user_id)` to atomically compare and mutate native schema-packed, encrypted
+objects across tenants in one app. Every `ObjectMutation::{Check,Upsert,Delete}`
+carries a tenant/type/id and `expected_version`: `None` requires absence,
+`Some(n)` requires exactly that positive version, including for LWW schemas.
+Duplicate keys are rejected; put the precondition on an Upsert/Delete rather than
+adding a second Check for that key. `read_object_versioned` returns a value and
+its version from the same row. Independent reads are not a multi-row snapshot;
+use a command revision guard/retry protocol when assembling a snapshot.
+
+Batches are bounded to 4096 entries and 8 MiB of packed upsert data. SQLite holds
+the connection mutex through a synchronous RAII transaction; PostgreSQL uses an
+RAII transaction and a conservative object-table write lock. Precondition, packing and statement failures roll back the batch. PostgreSQL
+transport failure or cancellation during COMMIT can leave an unknown outcome;
+use a command receipt in the same batch to reconcile before retrying. Check-only entries and absent
+Deletes produce no events. Successful upserts/deletes notify listeners only after
+commit with frozen committed payloads. Notifications/projectors remain best-effort,
+not a durable outbox. These APIs do not run route authorization or policy hooks:
+the trusted host must authorize every affected tenant and app before invoking them.
+
+### Password-auth availability and logout
+
+The built-in auth limiter retains at most 8192 fixed-size identity digests and
+expires fixed-window buckets. At capacity, new identities are rejected until
+capacity expires; existing identities retain their own attempt budgets. This is
+an in-process defense, not a distributed or client-IP limiter. Hosts should add
+fair ingress admission controls rather than relying on a shared global quota.
+
+Logout returns an internal-error response if deleting the durable session fails.
+Clients must not claim server-side revocation succeeded after that failure or a
+transport timeout; retain an explicit retry/reconciliation path. An already
+absent token remains an idempotent successful logout. No account or session
+migration is required.
+
+Email/password signup does not prove ownership of the supplied email address.
+Hosts requiring verified identity must add an actual confirmation delivery/proof
+flow, or restrict enrollment to operator-approved identities and invitations;
+operator approval alone must not be presented as email verification.
