@@ -189,6 +189,25 @@ impl<'a> ObjectStore<'a> {
             .await
     }
 
+    pub async fn read_versioned(
+        &self,
+        tenant_id: &str,
+        object_type: &str,
+        object_id: &str,
+        app_id: &str,
+    ) -> Result<Option<crate::VersionedObject>, StoreError> {
+        let row = self.sql.get("SELECT packed,version FROM objects WHERE app_id=? AND tenant_id=? AND object_type=? AND object_id=?", &[app_id.into(),tenant_id.into(),object_type.into(),object_id.into()]).await?;
+        row.map(|r| {
+            Ok(crate::VersionedObject {
+                value: self.unpack(tenant_id, &r)?,
+                version: r
+                    .i64("version")
+                    .ok_or_else(|| StoreError::driver("object version missing"))?,
+            })
+        })
+        .transpose()
+    }
+
     pub async fn read(
         &self,
         tenant_id: &str,
@@ -357,7 +376,7 @@ impl<'a> ObjectStore<'a> {
     /// the positional tuple. Unknown type / field surfaces the TS codec error.
     /// With encryption attached, the encoded bytes are sealed under the
     /// tenant-derived at-rest key (AURA-328) before storage.
-    fn pack(
+    pub(crate) fn pack(
         &self,
         tenant_id: &str,
         object_type: &str,
@@ -386,6 +405,10 @@ impl<'a> ObjectStore<'a> {
         let stored = row
             .blob("packed")
             .ok_or_else(|| StoreError::driver("objects.packed missing"))?;
+        self.unpack_bytes(tenant_id, stored)
+    }
+
+    pub(crate) fn unpack_bytes(&self, tenant_id: &str, stored: &[u8]) -> Result<Value, StoreError> {
         let opened;
         let bytes: &[u8] = match self.encryption {
             Some(encryption) => {
@@ -469,28 +492,33 @@ async fn write_row_packed<E: Exec>(
         });
     }
 
-    // The ON CONFLICT target stays the PK; app_id is set on both the insert and
-    // the update branch so an existing row's app stamp is preserved.
-    exec.run(
-        "INSERT INTO objects
+    // The statement-level guard closes the race between the owner read and
+    // an intervening insert by another app (including an atomic batch).
+    let result = exec
+        .run(
+            "INSERT INTO objects
             (app_id, tenant_id, object_type, object_id, version, packed, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(tenant_id, object_type, object_id) DO UPDATE SET
               app_id = excluded.app_id,
               version = excluded.version,
               packed = excluded.packed,
-              updated_at = excluded.updated_at",
-        &[
-            app_id.into(),
-            tenant_id.into(),
-            object_type.into(),
-            object_id.into(),
-            version.into(),
-            packed.to_vec().into(),
-            iso_from_epoch_ms(now_ms).into(),
-        ],
-    )
-    .await?;
+              updated_at = excluded.updated_at
+            WHERE objects.app_id = excluded.app_id",
+            &[
+                app_id.into(),
+                tenant_id.into(),
+                object_type.into(),
+                object_id.into(),
+                version.into(),
+                packed.to_vec().into(),
+                iso_from_epoch_ms(now_ms).into(),
+            ],
+        )
+        .await?;
+    if result.changes == 0 {
+        return Err(StoreError::store("object ownership changed before write"));
+    }
     Ok(())
 }
 

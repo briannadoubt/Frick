@@ -74,6 +74,47 @@ impl PostgresDriver {
         Ok(Self { pool })
     }
 
+    pub(crate) async fn atomic_objects(
+        &self,
+        app: &str,
+        mutations: &[crate::object_batch::PreparedMutation],
+        now: i64,
+    ) -> Result<Vec<crate::ObjectBatchResult>, StoreError> {
+        use crate::object_batch::PreparedAction;
+        let mut client = self.checkout().await?;
+        let tx = client.transaction().await.map_err(pg_error)?;
+        // A table write lock also protects absent-key predicates and excludes
+        // legacy object writers. Conservative portable first implementation.
+        tx.batch_execute("LOCK TABLE objects IN SHARE ROW EXCLUSIVE MODE")
+            .await
+            .map_err(pg_error)?;
+        for m in mutations {
+            let row = tx.query_opt("SELECT app_id,version FROM objects WHERE tenant_id=$1 AND object_type=$2 AND object_id=$3", &[&m.tenant,&m.kind,&m.id]).await.map_err(pg_error)?;
+            let current = row
+                .as_ref()
+                .map(|r| (r.get::<_, String>(0), r.get::<_, i64>(1)));
+            m.validate_current(app, current.as_ref().map(|(a, v)| (a.as_str(), *v)))?;
+        }
+        let now = crate::stores::blob_bytes::iso_from_epoch_ms(now);
+        for m in mutations {
+            match &m.action {
+                PreparedAction::Check => {}
+                PreparedAction::Delete => {
+                    tx.execute("DELETE FROM objects WHERE app_id=$1 AND tenant_id=$2 AND object_type=$3 AND object_id=$4", &[&app,&m.tenant,&m.kind,&m.id]).await.map_err(pg_error)?;
+                }
+                PreparedAction::Upsert(packed) => {
+                    let version = m.expected.unwrap_or(0) + 1;
+                    tx.execute("INSERT INTO objects(app_id,tenant_id,object_type,object_id,version,packed,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(tenant_id,object_type,object_id) DO UPDATE SET version=excluded.version,packed=excluded.packed,updated_at=excluded.updated_at", &[&app,&m.tenant,&m.kind,&m.id,&version,packed,&now]).await.map_err(pg_error)?;
+                }
+            }
+        }
+        tx.commit().await.map_err(pg_error)?;
+        Ok(mutations
+            .iter()
+            .map(crate::object_batch::PreparedMutation::outcome)
+            .collect())
+    }
+
     /// Check out a pooled client (for the transaction path).
     pub(super) async fn checkout(&self) -> Result<Object, StoreError> {
         self.pool

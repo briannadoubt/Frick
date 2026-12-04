@@ -351,6 +351,23 @@ impl SqlDriver {
         }
     }
 
+    pub(crate) async fn atomic_objects(
+        &self,
+        app: &str,
+        mutations: &[crate::object_batch::PreparedMutation],
+        now: i64,
+    ) -> Result<Vec<crate::ObjectBatchResult>, StoreError> {
+        match self {
+            Self::Sqlite(driver) => crate::object_batch::execute_sqlite(
+                &mut *lock(&driver.connection)?,
+                app,
+                mutations,
+                now,
+            ),
+            Self::Postgres(driver) => driver.atomic_objects(app, mutations, now).await,
+        }
+    }
+
     /// Close the driver. SQLite closes on drop; the Postgres pool is dropped
     /// (closing its idle connections) — mirror the TS `close()` contract,
     /// which is part of the async seam surface even though dropping is sync.

@@ -435,7 +435,9 @@ async fn logout(
             &request_id,
         );
     };
-    let _ = state.store.sessions().delete(&token).await;
+    if state.store.sessions().delete(&token).await.is_err() {
+        return respond_error(&ServerError::Internal, &request_id);
+    }
     // Live-disconnect any WebSocket connections that authenticated with this
     // token (FR-278). Best-effort: a server without a wired gateway (or no live
     // socket on this token) closes nothing, and logout still returns ok. The
@@ -1343,6 +1345,76 @@ mod tests {
         assert!(response.contains("403"), "expected 403, got: {response}");
         assert!(response.contains("auth.forbidden"), "body: {response}");
         server.close().await;
+    }
+
+    #[tokio::test]
+    async fn logout_failure_preserves_session_and_never_reports_success() {
+        let server = create_frick_server(test_config(), frick_protocol::foundation_schema())
+            .await
+            .unwrap();
+        let token = super::mint_session(
+            &server.state,
+            "_default",
+            "synthetic-user",
+            "device",
+            "replica",
+            super::now_ms(),
+        )
+        .await
+        .unwrap()
+        .token;
+        server.state.store.sql_driver().exec("CREATE TRIGGER deny_session_delete BEFORE DELETE ON auth_sessions BEGIN SELECT RAISE(ABORT, 'synthetic delete failure'); END").await.unwrap();
+        let response = super::logout(
+            axum::extract::State(server.state.clone()),
+            axum::http::HeaderMap::new(),
+            Some(axum::Json(super::LogoutBody {
+                session_token: Some(token.clone()),
+            })),
+        )
+        .await;
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert!(
+            principal_from_active_session_token(&server.state.store, &token, super::now_ms())
+                .await
+                .is_ok()
+        );
+        server
+            .state
+            .store
+            .sql_driver()
+            .exec("DROP TRIGGER deny_session_delete")
+            .await
+            .unwrap();
+        let response = super::logout(
+            axum::extract::State(server.state.clone()),
+            axum::http::HeaderMap::new(),
+            Some(axum::Json(super::LogoutBody {
+                session_token: Some(token.clone()),
+            })),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let revoked =
+            principal_from_active_session_token(&server.state.store, &token, super::now_ms())
+                .await
+                .unwrap_err();
+        assert_eq!(
+            super::respond_error(&revoked, "synthetic").status(),
+            axum::http::StatusCode::UNAUTHORIZED
+        );
+        // Already-revoked token is an idempotent successful logout.
+        let response = super::logout(
+            axum::extract::State(server.state.clone()),
+            axum::http::HeaderMap::new(),
+            Some(axum::Json(super::LogoutBody {
+                session_token: Some(token),
+            })),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
     }
 
     async fn post_json(port: u16, path: &str, body: &str) -> String {
