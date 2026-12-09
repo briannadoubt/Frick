@@ -1,5 +1,7 @@
 # Onboarding
 
+For a new app, start with the [app quickstart](./authoring.md).
+
 Welcome. This guide is for someone seeing Frick for the first time. It explains the mental model, walks you through running the repo in about fifteen minutes, and points to the next thing to read for each common workflow.
 
 ## What is Frick?
@@ -104,9 +106,8 @@ product-specific flows.
 
 Most day-to-day work is one of these. Each links to the canonical reference.
 
-- **Add a new object type.** Edit the schema source (`crates/frick-protocol` for the foundation schema, or your app's generated schema module), add the `objects[]` entry with a stable id and stable field ids, run `cargo run -p frick-cli -- schema generate` or `pnpm schema:generate`, then add server handlers if you need custom mutation logic. See [Schema author tutorial](./schema-author-tutorial.md).
-- **Add a new stream event.** Add an entry to `events[]` and reference it from the relevant `streams[].events` array. Events are immutable — once shipped, never change a field id or type.
-- **Add a projection.** Run `cargo run -p frick-cli -- scaffold projection <name>` inside a scaffolded app, using a kebab-case projection name. It creates the projection source and wires it into the app's server entrypoint via the marker comments. See [`docs/authoring.md`](./authoring.md).
+- **Add objects and streams.** Run `frick scaffold object <Name>` or `frick scaffold stream <Name>` in the app directory, edit the fields or events in `src/main.rs`, then run `cargo run` to regenerate. See the [schema tutorial](./schema-author-tutorial.md).
+- **Add a projection.** The TypeScript projection scaffold creates a client-side stub. Register the server implementation in the app host.
 - **Add a search index.** Declare an `indexes[]` entry on the object. Indexes are framework-managed; you don't write the migration. Custom app-source search indexes require a `search.query` policy hook allow before tenant users can query them.
 - **Register a push adapter.** Push transports plug into the server's push registry. See `crates/frick-server/src/push/` and [`docs/operations.md`](./operations.md) for the registration contract.
 - **Write a custom job.** Add a `jobs[]` entry to the schema. The server framework gives you a typed handler signature and durable retry semantics.

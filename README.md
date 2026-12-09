@@ -7,7 +7,22 @@ The sync server, the `frick` CLI, and the MCP bridge are Rust crates under
 React bindings, Swift SDK, and Kotlin SDK stay TypeScript/Swift/Kotlin under
 `packages/` and `apps/`.
 
-## Quickstart
+## Start a new app
+
+Install the two binaries from this checkout once, then create and run an app.
+
+```sh
+cargo install --locked --path crates/frick-cli
+cargo install --locked --path crates/frick-server
+frick init inventory
+cd inventory
+frick scaffold object Warehouse
+cargo run -- serve
+```
+
+Open `http://127.0.0.1:4099/schema` to see the generated Warehouse type. See [App authoring](./docs/authoring.md) for clients and additional schema types.
+
+## Framework development
 
 The backend lives in the Cargo workspace. Build and gate it from the repo root:
 
@@ -22,7 +37,7 @@ The `frick` CLI is the `frick-cli` crate; run it through Cargo:
 cargo run -p frick-cli -- schema check        # validate the foundation schema, print its identity
 cargo run -p frick-cli -- schema generate     # regenerate tracked client DTO artifacts
 cargo run -p frick-cli -- schema export --out schema.json  # write the active schema for FRICK_SCHEMA_PATH
-cargo run -p frick-cli -- init my-app         # scaffold a TypeScript app project
+cargo run -p frick-cli -- init my-app         # scaffold an app with a Rust schema
 cargo run -p frick-cli -- dashboard           # serve Fricken Dashboard at http://127.0.0.1:4299
 cargo run -p frick-cli -- dev --profile redpanda --dry-run  # print the Redpanda/Kafka local profile
 ```

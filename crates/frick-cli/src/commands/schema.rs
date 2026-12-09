@@ -1,7 +1,7 @@
 //! `frick schema check|generate|export` (ported from
 //! `apps/cli/src/commands/schema.ts`, extended with `export`, FR-261).
 //!
-//! - `check`: `validate_schema(foundation_schema())` then emit the identity.
+//! - `check`: load and validate the configured schema, then emit its identity.
 //! - `generate`: the canonical native-artifact generator (FR-261). This is the
 //!   Rust reimplementation of the retired `pnpm schema:generate`
 //!   (`packages/protocol/scripts/generate-native-artifacts.ts`): it drives
@@ -24,8 +24,8 @@ use frick_codegen::error_enums::generate_typescript_error_enum;
 use frick_codegen::kotlin::generate_kotlin_artifact;
 use frick_codegen::swift::generate_swift_artifact;
 use frick_codegen::typescript::generate_typescript_bindings;
-use frick_protocol::{FrickSchema, foundation_schema, validate_schema};
-use frick_server::standalone::{config_env, load_schema};
+use frick_protocol::{FrickSchema, foundation_schema};
+use frick_server::standalone::{SCHEMA_PATH_ENV, config_env, load_schema};
 use serde_json::json;
 
 use crate::argv::ParsedArgs;
@@ -50,8 +50,7 @@ pub fn schema_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliE
 }
 
 fn schema_check(out: &mut Output) -> Result<i32, CliError> {
-    let schema = foundation_schema();
-    validate_schema(&schema).map_err(|err| CliError::failure("schema.invalid", err.to_string()))?;
+    let schema = active_schema()?;
     out.emit(&json!({
         "ok": true,
         "schemaId": schema.schema_id,
@@ -93,6 +92,23 @@ fn generated_artifacts(schema: &FrickSchema) -> [(&'static str, String); 4] {
 /// Writes the four tracked client artifacts to the repo root and emits
 /// `{ok, command, written}`.
 fn schema_generate(out: &mut Output) -> Result<i32, CliError> {
+    if in_scaffolded_app() {
+        let result = std::process::Command::new("cargo")
+            .args(["run", "--quiet"])
+            .output()
+            .map_err(|err| CliError::failure("schema.generate", err.to_string()))?;
+        if !result.status.success() {
+            return Err(CliError::failure(
+                "schema.generate",
+                String::from_utf8_lossy(&result.stderr).trim().to_string(),
+            ));
+        }
+        out.emit(&json!({"ok": true, "command": "frick schema generate", "written": [
+            "schema.json", "generated/swift/FrickGenerated.swift", "generated/kotlin/FrickGenerated.kt",
+            "generated/typescript/bindings.ts", "generated/typescript/errors.ts"
+        ]}));
+        return Ok(EXIT_OK);
+    }
     write_native_artifacts(&repo_root(), out)
 }
 
@@ -131,12 +147,28 @@ pub fn write_native_artifacts(root: &std::path::Path, out: &mut Output) -> Resul
     Ok(EXIT_OK)
 }
 
-/// Resolve the *active* schema the same way the standalone server does: the
-/// `FRICK_SCHEMA_PATH`-loaded schema when that env var is set, otherwise the
-/// empty foundation schema. Reuses [`frick_server::standalone::load_schema`] so
-/// `frick schema export` and the server agree on what "active" means.
+fn in_scaffolded_app() -> bool {
+    std::path::Path::new("Cargo.toml").is_file()
+        && std::fs::read_to_string("src/main.rs").is_ok_and(|s| s.contains("// frick:schema:start"))
+}
+
+/// Explicit schema paths take precedence over the app export and foundation.
 fn active_schema() -> Result<FrickSchema, CliError> {
-    load_schema(&config_env()).map_err(|err| CliError::failure("schema.invalid", err))
+    let mut env = config_env();
+    if env
+        .get(SCHEMA_PATH_ENV)
+        .is_none_or(|path| path.trim().is_empty())
+        && in_scaffolded_app()
+    {
+        if !std::path::Path::new("schema.json").is_file() {
+            return Err(CliError::failure(
+                "schema.invalid",
+                "Run cargo run to generate this app's schema.json.",
+            ));
+        }
+        env.insert(SCHEMA_PATH_ENV.to_string(), "schema.json".to_string());
+    }
+    load_schema(&env).map_err(|err| CliError::failure("schema.invalid", err))
 }
 
 fn schema_export(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {

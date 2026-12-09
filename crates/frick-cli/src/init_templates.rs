@@ -45,6 +45,12 @@ pub struct InitVariables {
     pub crate_deps: CrateDeps,
 }
 
+impl InitVariables {
+    pub(crate) fn schema_hash(&self) -> String {
+        format!("{}-{}", self.crate_name, self.version)
+    }
+}
+
 /// How the scaffolded crate depends on `frick-schema` / `frick-codegen`.
 #[derive(Debug, Clone)]
 pub enum CrateDeps {
@@ -148,7 +154,9 @@ pub fn render_main_rs(vars: &InitVariables) -> String {
     let app_name = rust_str(&vars.app_name);
     let schema_id = rust_str(&vars.schema_id);
     let version = rust_str(&vars.version);
-    let hash = rust_str(&format!("{}-{}", vars.crate_name, vars.version));
+    let hash = rust_str(&vars.schema_hash());
+    let starter = include_str!("starter_schema.rs");
+    let port = vars.port;
     format!(
         "//! Schema authoring entry point for this Frick app.\n\
          //!\n\
@@ -163,30 +171,11 @@ pub fn render_main_rs(vars: &InitVariables) -> String {
          use frick_codegen::error_enums::generate_typescript_error_enum;\n\
          use frick_codegen::kotlin::generate_kotlin_artifact;\n\
          use frick_codegen::swift::generate_swift_artifact;\n\
-         use frick_codegen::typescript::generate_typescript_bindings;\n\
-         use frick_schema::SchemaBuilder;\n\
-         use frick_schema::builder::field;\n\
-         use frick_schema::FrickSchema;\n\
-         \n\
-         /// The app schema. This is the **source of truth** — TS/Swift/Kotlin\n\
-         /// are generated from it. Grow it with the builder DSL; numeric ids\n\
-         /// are the wire contract and are never auto-assigned.\n\
+         use frick_codegen::typescript::generate_typescript_bindings_for_app;\n\
+         {starter}\n\
          fn app_schema() -> FrickSchema {{\n\
-         \x20   // frick:schema:start\n\
-         \x20   SchemaBuilder::new({app_name}, {schema_id})\n\
-         \x20       .version({version})\n\
-         \x20       .revision(1)\n\
-         \x20       .hash({hash})\n\
-         \x20       // A first example object — rename or replace it.\n\
-         \x20       .object(\"Item\", 1, |o| {{\n\
-         \x20           o.field(field::string(\"title\", 1).required())\n\
-         \x20               .field(field::bool(\"done\", 2).required())\n\
-         \x20               .field(field::timestamp(\"createdAt\", 3))\n\
-         \x20               .index(\"byTitle\", 1, [\"title\"])\n\
-         \x20       }})\n\
-         \x20       .build()\n\
-         \x20       .expect(\"schema validates\")\n\
-         \x20   // frick:schema:end\n\
+         \x20   starter_schema({app_name}, {schema_id}, {version}, {hash})\n\
+         \x20       .unwrap_or_else(|error| panic!(\"invalid app schema: {{error}}\"))\n\
          }}\n\
          \n\
          fn main() -> Result<(), Box<dyn std::error::Error>> {{\n\
@@ -212,7 +201,7 @@ pub fn render_main_rs(vars: &InitVariables) -> String {
          \x20   )?;\n\
          \x20   fs::write(\n\
          \x20       generated.join(\"typescript/bindings.ts\"),\n\
-         \x20       format!(\"{{}}\\n\", generate_typescript_bindings(&schema)),\n\
+         \x20       format!(\"{{}}\\n\", generate_typescript_bindings_for_app(&schema)),\n\
          \x20   )?;\n\
          \x20   fs::write(\n\
          \x20       generated.join(\"typescript/errors.ts\"),\n\
@@ -223,6 +212,13 @@ pub fn render_main_rs(vars: &InitVariables) -> String {
          \x20       \"wrote schema.json ({{}} objects) + client SDKs under generated/\",\n\
          \x20       schema.objects.len()\n\
          \x20   );\n\
+         \x20   if std::env::args().nth(1).as_deref() == Some(\"serve\") {{\n\
+         \x20       let mut server = std::process::Command::new(\"frick-server\");\n\
+         \x20       server.env(\"FRICK_SCHEMA_PATH\", \"schema.json\");\n\
+         \x20       if std::env::var_os(\"FRICK_PORT\").is_none() {{ server.env(\"FRICK_PORT\", \"{port}\"); }}\n\
+         \x20       let status = server.status().map_err(|e| format!(\"could not start frick-server (install it from crates/frick-server): {{e}}\"))?;\n\
+         \x20       if !status.success() {{ std::process::exit(status.code().unwrap_or(1)); }}\n\
+         \x20   }}\n\
          \x20   Ok(())\n\
          }}\n\
          \n\
@@ -274,13 +270,15 @@ pub fn render_readme_md(vars: &InitVariables) -> String {
          A [Frick](https://github.com/briannadoubt/Frick) app. **The schema is authored in\n\
          Rust** (the `frick-schema` builder DSL) and everything else is generated from it.\n\
          \n\
+         Run `cargo run -- serve` with `frick-server` on your PATH to generate the schema and start your app.\n\
+         \n\
          ## The authoring loop\n\
          \n\
          ```\n\
          edit src/main.rs  ->  cargo run  ->  schema.json + client SDKs  ->  run frick-server\n\
          ```\n\
          \n\
-         1. **Author** the schema in `src/main.rs` (`app_schema()`), using the\n\
+         1. **Author** the schema in `src/main.rs`, using the\n\
          \x20  [`SchemaBuilder`] DSL. Numeric ids are the wire contract — set them explicitly.\n\
          2. **Generate** by running the crate:\n\
          \n\
@@ -301,7 +299,7 @@ pub fn render_readme_md(vars: &InitVariables) -> String {
          \n\
          \x20  ```sh\n\
          \x20  # from source\n\
-         \x20  FRICK_SCHEMA_PATH=./schema.json FRICK_PORT={port} cargo run -p frick-server\n\
+         \x20  FRICK_SCHEMA_PATH=./schema.json FRICK_PORT={port} frick-server\n\
          \n\
          \x20  # or via the published server image\n\
          \x20  docker run --rm -p {port}:{port} \\\n\
@@ -340,13 +338,15 @@ fn render_readme_with_version(
          Rust** (the `frick-schema` builder DSL, pinned at `{version}`) and everything else is\n\
          generated from it.\n\
          \n\
+         Run `cargo run -- serve` with `frick-server` on your PATH to generate the schema and start your app.\n\
+         \n\
          ## The authoring loop\n\
          \n\
          ```\n\
          edit src/main.rs  ->  cargo run  ->  schema.json + client SDKs  ->  run frick-server\n\
          ```\n\
          \n\
-         1. **Author** the schema in `src/main.rs` (`app_schema()`).\n\
+         1. **Author** the schema in `src/main.rs`.\n\
          2. **Generate** with `cargo run` — writes `schema.json` + `generated/` SDKs.\n\
          3. **Run** the standalone `frick-server`:\n\
          \n\
@@ -423,8 +423,8 @@ mod tests {
     #[test]
     fn main_rs_uses_builder_and_exports() {
         let main = render_main_rs(&vars());
-        assert!(main.contains("use frick_schema::SchemaBuilder;"));
-        assert!(main.contains("SchemaBuilder::new(\"My App\", \"My App\")"));
+        assert!(main.contains("SchemaBuilder::new(name, schema_id)"));
+        assert!(main.contains("starter_schema(\"My App\", \"My App\""));
         assert!(main.contains("fs::write(\"schema.json\""));
         assert!(main.contains("generate_swift_artifact"));
         assert!(main.contains("generate_kotlin_artifact"));

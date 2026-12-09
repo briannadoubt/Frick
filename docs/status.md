@@ -80,7 +80,7 @@ contract stays byte/wire-compatible with the TypeScript client runtime under
   runs it with `cargo run -p frick-cli -- <command>`; packaging a standalone
   distributable binary remains release work. `verify`, `backup`, and `restore`
   are implemented in Rust.
-- The `frick init` scaffold produces a TypeScript schema + client project (no
+- The `frick init` scaffold produces a Rust schema project with optional TypeScript client tooling (no
   embedded server — the backend is the Rust `frick-server` binary). The
   canonical server image lives at `ops/deploy/server.Dockerfile` with a
   build/run guide in `docs/docker-recipes.md`.
