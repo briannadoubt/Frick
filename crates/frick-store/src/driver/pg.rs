@@ -18,6 +18,7 @@
 //!     [`SqlValue::Blob`], `bool` → `Integer(1|0)`, SQL NULL → [`SqlValue::Null`].
 
 use deadpool_postgres::{Config, Object, Pool, Runtime};
+use futures_util::TryStreamExt;
 use tokio_postgres::NoTls;
 use tokio_postgres::types::{IsNull, ToSql, Type, to_sql_checked};
 
@@ -250,12 +251,14 @@ async fn run_query(
     // Run via `query` (not `execute`) so a `RETURNING id` row is available:
     // Postgres has no rowid, so a caller needing the generated key appends
     // `RETURNING id` and we surface it here; otherwise 0 (TS `run()`).
-    let rows = client.query(&rewritten, &refs).await.map_err(pg_error)?;
-    let changes = rows.len() as u64;
-    let last_insert_rowid = match rows.first() {
-        Some(row) => row_id(row),
-        None => 0,
-    };
+    let stream = client.query_raw(&rewritten, refs).await.map_err(pg_error)?;
+    tokio::pin!(stream);
+    let mut first_id = None;
+    while let Some(row) = stream.try_next().await.map_err(pg_error)? {
+        first_id.get_or_insert_with(|| row_id(&row));
+    }
+    let changes = stream.rows_affected().unwrap_or(0);
+    let last_insert_rowid = first_id.unwrap_or(0);
     Ok(RunResult {
         changes,
         last_insert_rowid,

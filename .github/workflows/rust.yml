@@ -42,6 +42,19 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: Build a fresh downstream app and check its schema
+        run: |
+          export PATH="$PWD/target/debug:$PATH" CARGO_TARGET_DIR="$PWD/target"
+          cd "$RUNNER_TEMP"
+          frick init inventory --no-typescript
+          cd inventory
+          frick scaffold object Warehouse
+          frick scaffold stream Receipts
+          frick schema generate
+          frick schema check | jq -e '.schemaId == "inventory"'
+          jq -e '(.objects | any(.name == "Warehouse")) and (.streams | any(.name == "Receipts"))' schema.json
+          if FRICK_SCHEMA_PATH=missing.json frick schema check; then exit 1; fi
+
   rust-postgres:
     name: Rust (Postgres integration, FR-242)
     runs-on: ubuntu-latest

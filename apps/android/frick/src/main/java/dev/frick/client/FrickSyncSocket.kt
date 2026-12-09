@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -535,7 +537,6 @@ class FrickSyncSocket internal constructor(
     @Volatile private var closed = false
     @Volatile private var webSocket: WebSocket? = null
     @Volatile private var activeSessionToken: String? = null
-    @Volatile private var helloAcked = CompletableDeferred<Unit>()
     @Volatile private var connectJob: Job? = null
 
     // Pending appends/upserts queued before connect or replayed after reconnect.
@@ -623,7 +624,6 @@ class FrickSyncSocket internal constructor(
     }
 
     private fun openSocketOnce() {
-        helloAcked = CompletableDeferred()
         disconnectedSignal = CompletableDeferred()
         _status.value = FrickSyncStatus.Connecting
         val sessionToken = sessionTokenProvider()?.takeIf { token -> token.isNotBlank() }
@@ -757,7 +757,7 @@ class FrickSyncSocket internal constructor(
         )
     }
 
-    private fun sendHello() {
+    private fun sendHello(socket: WebSocket) {
         val payload = buildMap<String, Any?> {
             put("replicaId", config.replicaId)
             put("deviceId", config.deviceId)
@@ -767,7 +767,7 @@ class FrickSyncSocket internal constructor(
             put("clientCapabilities", defaultAndroidCapabilities(config.sdkVersion, config.descriptor))
         }
         val bytes = FrickMsgPack.encodeFrame(FrameKindCodes.HELLO, payload)
-        if (webSocket?.send(bytes.toByteString()) == true) {
+        if (socket.send(bytes.toByteString())) {
             recordFrameTelemetry("sent", FrameKindCodes.HELLO)
             _status.value = FrickSyncStatus.HelloSent
         }
@@ -778,10 +778,8 @@ class FrickSyncSocket internal constructor(
      * config elapses. Returns the Ready status, or `null` on timeout.
      */
     suspend fun awaitReady(): FrickSyncStatus.Ready? {
-        if (_status.value is FrickSyncStatus.Ready) return _status.value as FrickSyncStatus.Ready
         return withTimeoutOrNull(config.helloAckTimeoutMs) {
-            helloAcked.await()
-            _status.value as? FrickSyncStatus.Ready
+            status.filterIsInstance<FrickSyncStatus.Ready>().first()
         }
     }
 
@@ -1105,7 +1103,6 @@ class FrickSyncSocket internal constructor(
                 val schemaRev = payload.intField("schemaRevision") ?: config.descriptor.schemaRevision
                 _status.value = FrickSyncStatus.Ready(schemaHash, schemaId, schemaRev)
                 backoffState.set(config.initialBackoffMs)
-                if (!helloAcked.isCompleted) helloAcked.complete(Unit)
                 flushPending()
             }
             FrameKindCodes.SCHEMA -> {
@@ -1355,7 +1352,7 @@ class FrickSyncSocket internal constructor(
 
     private inner class Listener : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            sendHello()
+            sendHello(webSocket)
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {

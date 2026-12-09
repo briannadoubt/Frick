@@ -21,19 +21,11 @@ Status: Contract baseline audit.
 - `apps/android/frick`: Android/Kotlin client SDK module.
 - `apps/android/frick-compose`: Android Compose helpers over the Kotlin SDK.
 - `apps/android/design`: Android/Kotlin design module.
-- `apps/server`: Frick server runtime. Public baseline API is the
-  `@fricken/server` package entrypoint: `createFrickServer`, documented server
-  options, telemetry types, project/module helpers, reset/migration helpers,
-  job handler types, the documented cluster bus, outbound email types/router
-  helpers, and test/reference email adapters. Production push and Resend email
-  adapters are exported through documented package subpaths. Route and storage
-  internals remain private.
+- `crates/frick-server` provides the embeddable Rust server and standalone binary. Use its public crate exports when implementing app-specific server behavior.
 - Mounted dashboard routes under `/_frick/dashboard` and documented
-  `/_frick/dashboard/api/*` responses are operator-facing surfaces. Internal
-  route helper modules under `apps/server/src/dashboard/*` remain private
-  implementation unless exported from `apps/server/src/index.ts`.
+  `/_frick/dashboard/api/*` responses are operator-facing surfaces. Internal route helpers remain private.
 
-## Rust Rewrite Workspace
+## Rust workspace
 
 - `crates/frick-protocol`: Rust wire protocol, schema identity, structured
   error envelope, and fixture-pinned codecs that must match `@fricken/protocol`.
@@ -43,22 +35,14 @@ Status: Contract baseline audit.
 - `crates/frick-store`: Rust SQL driver seam, migrations, and durable/cache
   store facade.
 - `crates/frick-server`: Rust tokio/axum server runtime.
-- `crates/frick-cli`: future Rust `frick` binary.
+- `crates/frick-cli`: the `frick` CLI.
 
-These crates are active FR-236 rewrite work, not the production framework
-surface yet. Public package compatibility remains defined by the TypeScript,
-Swift, and Android surfaces until the v0.4.0 cutover.
+The Rust workspace owns the server, canonical schema, and protocol. TypeScript, Swift, and Android clients share the wire contract.
 
-## Internal Framework Modules
+## Internal framework modules
 
-- Server storage implementations under `apps/server/src/storage/*`.
-- Server route handlers inside `apps/server/src/server.ts`.
-- Server email implementation details that are not exported from
-  `@fricken/server` or `@fricken/server/email/resend-adapter`. Apps should use
-  the exported `FrickEmailAdapter`, `createFrickEmailRouter`,
-  `createFrickTestEmailAdapter`, and Resend reference adapter instead of
-  deep-importing files from `apps/server/src/email/*`.
-- Sync gateway internals under `apps/server/src/sync/*`.
+- Server route handlers, gateway implementation, and email internals in `crates/frick-server/src`.
+- SQL drivers and storage internals in `crates/frick-store/src`.
 - Protocol generator scripts under `packages/protocol/scripts/*`.
 - Design generator scripts under `packages/design/src/scripts/*`.
 
@@ -74,11 +58,7 @@ Demo apps prove framework behavior. They must not contain protocol, auth/session
 
 ## Local Tooling
 
-- `apps/cli`: operational and scaffolding CLI. Command behavior is public only
-  when documented in `apps/cli/README.md` or `docs/operations.md`.
-  Implementation may still import selected server internals for operations that
-  do not yet have package-level helpers; those imports remain internal and
-  should not be copied by apps.
+- `crates/frick-cli` provides app scaffolding and operations. See [App authoring](./authoring.md) and [Operations](./operations.md) for the supported commands.
 - `apps/dev-dashboard`: static dashboard app served locally by `frick dashboard`
   and mountable by the server at `/_frick/dashboard`. It may read documented
   `/health`, `/ready`, `/_frick/inspect/*`, and `/_frick/dashboard/api/*`

@@ -47,11 +47,13 @@ pub fn render_package_json(vars: &TemplateVariables) -> String {
         "private": true,
         "type": "module",
         "scripts": {
-            "build": "tsc",
-            "test": "vitest run"
+            "dev": "cargo run --quiet -- serve",
+            "build": "cargo run --quiet && tsc",
+            "test": "cargo run --quiet && vitest run"
         },
         "dependencies": {
-            "@fricken/protocol": "workspace:*"
+            "@fricken/core": "^0.9.0",
+            "@fricken/protocol": "^0.9.0"
         },
         "devDependencies": {
             "@types/node": "^24.10.0",
@@ -78,7 +80,7 @@ pub fn render_tsconfig_json(_vars: &TemplateVariables) -> String {
             "resolveJsonModule": true,
             "declaration": true,
             "outDir": "dist",
-            "rootDir": "src"
+            "rootDir": "."
         },
         "include": ["src/**/*.ts"],
         "exclude": ["node_modules", "dist", "tests"]
@@ -97,38 +99,10 @@ pub fn render_frick_config_json(vars: &TemplateVariables) -> String {
     pretty_json(&body)
 }
 
-/// `src/schema.ts` (`templates/schema.ts.ts`). Contains the `// frick:objects`
-/// and `// frick:streams` markers consumed by `frick scaffold`.
+/// Re-export the canonical schema emitted by the app's Rust generator.
 #[must_use]
-pub fn render_schema_ts(vars: &TemplateVariables) -> String {
-    let app_name = json_string(&vars.app_name);
-    let version = json_string(&vars.version);
-    format!(
-        "import type {{ FrickSchema }} from \"@fricken/protocol\";\n\
-\n\
-export const schema: FrickSchema = {{\n\
-  name: {app_name},\n\
-  schemaId: {app_name},\n\
-  schemaVersion: {version},\n\
-  schemaRevision: 1,\n\
-  minimumClientRevision: 1,\n\
-  minimumServerRevision: 1,\n\
-  protocol: \"frick.realtime\",\n\
-  protocolVersion: 1,\n\
-  compatibility: \"greenfield-cutover\",\n\
-  hash: \"scaffold\",\n\
-  // frick:objects\n\
-  objects: [],\n\
-  // frick:streams\n\
-  streams: [],\n\
-  events: [],\n\
-  presences: [],\n\
-  signals: [],\n\
-  blobs: [],\n\
-  jobs: [],\n\
-  projections: [],\n\
-}};\n"
-    )
+pub fn render_schema_ts(_vars: &TemplateVariables) -> String {
+    "export { schema } from \"../generated/typescript/bindings.js\";\n".to_string()
 }
 
 /// `src/server.ts` (`templates/server.ts.ts`). Contains the

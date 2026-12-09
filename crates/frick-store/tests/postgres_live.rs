@@ -240,6 +240,44 @@ async fn pg_live_object_store_upsert_and_read() {
         .expect("row present");
     assert_eq!(read, value);
 
+    let updated = Value::Map(vec![
+        ("id".into(), Value::String("note-1".into())),
+        ("body".into(), Value::String("updated".into())),
+    ]);
+    objects
+        .upsert(
+            "tenant-pg",
+            "Note",
+            "note-1",
+            &updated,
+            2,
+            "_default",
+            1_700_000_000_001,
+        )
+        .await
+        .expect("update");
+    assert!(matches!(
+        objects
+            .upsert(
+                "tenant-pg",
+                "Note",
+                "note-1",
+                &value,
+                3,
+                "other-app",
+                1_700_000_000_002
+            )
+            .await,
+        Err(frick_store::StoreError::CrossAppAccess { .. })
+    ));
+    assert_eq!(
+        objects
+            .read("tenant-pg", "Note", "note-1", "_default")
+            .await
+            .unwrap(),
+        Some(updated)
+    );
+
     // A NULL/absent row reads as None (exercises the empty-result path).
     let missing = objects
         .read("tenant-pg", "Note", "absent", "_default")
@@ -257,7 +295,7 @@ async fn pg_live_object_store_upsert_and_read() {
         .await
         .expect("typed read")
         .expect("row");
-    assert_eq!(row.i64("version"), Some(1));
+    assert_eq!(row.i64("version"), Some(2));
     assert_eq!(row.get("claimed_at"), Some(&SqlValue::Null));
 }
 

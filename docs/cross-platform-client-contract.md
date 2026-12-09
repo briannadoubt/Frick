@@ -436,3 +436,5 @@ needed — the default fake SFU issues real grants):
 ## Versioning
 
 This contract document evolves alongside `packages/protocol` and is regenerated together with the schema artifacts. Any change that adds a new error code, capability prefix, sync diagnostic field, or cache state should land here in the same change as the protocol/SDK update.
+
+On Android, `awaitReady()` observes the current socket status across connection attempts. It returns the ready status after the handshake or null on timeout.
