@@ -1257,10 +1257,9 @@ async fn scaffold_object_adds_stub() {
     assert_eq!(body["ok"], true);
     assert_eq!(body["kind"], "object");
     assert_eq!(body["name"], "Profile");
-    assert_eq!(body["id"], 1);
-    let schema = std::fs::read_to_string(app_dir.join("src/schema.ts")).unwrap();
-    assert!(schema.contains("// frick:objects:id 1 Profile"));
-    assert!(schema.contains("name: \"Profile\""));
+    assert_eq!(body["id"], 2);
+    let schema = std::fs::read_to_string(app_dir.join("src/main.rs")).unwrap();
+    assert!(schema.contains(".object(\"Profile\", 2,"));
 }
 
 #[tokio::test]

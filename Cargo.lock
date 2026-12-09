@@ -862,8 +862,10 @@ dependencies = [
  "frick-schema",
  "frick-server",
  "frick-store",
+ "proc-macro2",
  "serde",
  "serde_json",
+ "syn 2.0.117",
  "tempfile",
  "tokio",
 ]
@@ -990,6 +992,7 @@ dependencies = [
  "chacha20poly1305",
  "deadpool-postgres",
  "frick-protocol",
+ "futures-util",
  "hex",
  "hkdf 0.12.4",
  "object_store",

@@ -1,177 +1,37 @@
-# App Authoring
+# App authoring
 
-This guide is for developers building a Frick application. If you instead need
-to operate an existing app, see [operations.md](./operations.md).
+Install the CLI and server once from the Frick checkout. Keep the checkout available because a new app uses local Rust crate dependencies.
 
-The Frick CLI ships a `frick init` and `frick scaffold` set of commands so a
-developer can go from zero to a running app in two commands:
-
-```
-frick init my-app
-cd my-app && pnpm dev
+```sh
+cargo install --locked --path crates/frick-cli
+cargo install --locked --path crates/frick-server
 ```
 
-For agent-assisted app builds, ask `init` to install the Frick Agent Kit and
-emit an MCP config in one step:
+Create an app from any directory and start it locally.
 
-```
-frick init my-app --agents all --mcp
-```
-
-You can also install or refresh the kit later:
-
-```
-pnpm dlx @fricken/agent-kit install --all --target .
+```sh
+frick init inventory
+cd inventory
+frick scaffold object Warehouse
+cargo run -- serve
 ```
 
-The kit adds Codex, Claude Code, and Cursor skills/subagents, Cursor rules,
-and `docs/frick/spine.md`, a shared contract that backend and platform agents
-read before splitting work.
+Visit `http://127.0.0.1:4099/ready` for readiness and `http://127.0.0.1:4099/schema` for the active schema. The default port comes from `frick init --port`. Set `FRICK_PORT` to override it at startup.
 
-When an agent needs live runtime context from the app it is building, start the
-CLI-owned MCP server:
+## Edit and check your schema
 
-```
-frick mcp --endpoint http://127.0.0.1:4099
-```
+Edit the Rust builder in `src/main.rs`. Run `frick schema generate` (or `cargo run`) to validate it, export `schema.json`, and generate bindings under `generated/swift`, `generated/kotlin`, and `generated/typescript`. Run `frick schema check` in the app directory to check that export. Set `FRICK_SCHEMA_PATH` to validate a specific file from anywhere. Restart with `cargo run -- serve` to serve edits.
 
-Use `frick mcp --print-config` to emit a machine-readable stdio config for
-agent harnesses. The MCP server is read-only by default.
+- `frick scaffold object Warehouse` adds an object with a required display name and an index.
+- `frick scaffold stream Receipts` adds a stream with a required string key. Add event definitions in the Rust builder.
+- The scaffolder reads existing literal names and numeric IDs in the marked builder chain. Keep those IDs stable once clients use them. For custom builder logic, edit the Rust directly.
+- `frick scaffold projection <name>` creates a TypeScript projection stub. Register server-side behavior in your Rust host.
 
-## Getting Started
+## Client setup
 
-`frick init <directory>` scaffolds a new Frick application at the given path.
+The default scaffold includes an optional TypeScript package. Run `pnpm install`, then `pnpm build` or `pnpm test`. Both commands generate from the Rust schema first. The client package exports the app schema through `src/schema.ts`. Import `bindFrickSchema` from `generated/typescript/bindings.ts` to bind a web client to your app's objects and streams. Use `frick init <dir> --no-typescript` to omit the Node package. Swift and Kotlin bindings are generated in either mode.
 
-```
-frick init my-app --port 4099 --name my-app --version 0.1.0
-```
-
-Flags:
-
-| Flag                  | Default              | Notes                                                                 |
-| --------------------- | -------------------- | --------------------------------------------------------------------- |
-| `--name <name>`       | basename of `<dir>`  | Lands in `package.json#name` and the schema's `name` / `schemaId`.    |
-| `--port <port>`       | `4099`               | Default port the scaffolded server listens on.                        |
-| `--version <ver>`     | `0.1.0`              | Used for the app version and the scaffolded schema's `schemaVersion`. |
-| `--no-install`        | install runs by default | Skip `pnpm install`. Useful for tests and CI prep.                 |
-| `--skip-schema-check` | check runs           | Skip the in-process schema validation that runs after scaffolding.    |
-| `--agents <value>`    | unset                | Install Frick Agent Kit surfaces. Use `all`, `none`, or a comma-separated subset of `codex,claude,cursor`. |
-| `--mcp`               | unset                | Include read-only `frick mcp` stdio config in the final JSON output. |
-
-`init` refuses to overwrite an existing file in the target directory — it is
-strictly for fresh scaffolds, not migration. After files are written, unless
-`--no-install` was passed, the CLI shells out to `pnpm install`, and unless
-`--skip-schema-check` was passed it then runs an in-process
-`frick schema check` against the scaffolded schema's identity fields. The
-final JSON record summarizes which files were created and the result of both
-follow-up steps.
-
-## Expected directory structure
-
-```
-my-app/
-├── package.json          # name, version, scripts, @fricken/* dependencies
-├── tsconfig.json         # standard strict TS config, ESNext modules
-├── frick.config.json     # optional, overrides FRICK_* env vars
-├── src/
-│   ├── schema.ts         # exports `schema: FrickSchema`
-│   └── server.ts         # imports schema, calls createFrickServer({ schema, port })
-└── tests/
-    └── smoke.test.ts     # boots the server in-process, asserts /health returns 200
-```
-
-`src/schema.ts` contains marker comments (`// frick:objects`,
-`// frick:streams`) and `src/server.ts` contains marker comments
-(`// frick:projections:imports`, `// frick:projections:register`). The
-scaffold commands locate these markers when appending new declarations —
-don't delete the markers or scaffold will refuse to extend the file.
-
-## How the scaffolded server connects to the framework
-
-The scaffolded `src/server.ts` is a thin module that imports `createFrickServer`
-from `@fricken/server` and passes it the schema you author in `src/schema.ts`.
-Everything else — HTTP routes, the SQLite store, the sync gateway, the
-projection registry, the auth surface — is owned by the framework. That keeps
-the app source narrow: the developer's job is to declare schema objects and
-streams (and optionally a projection or two), and the framework wires the rest.
-Read the boundaries doc at [framework-boundaries.md](./framework-boundaries.md)
-for the full ownership map.
-
-Apps can still add narrow server behavior through documented
-`createFrickServer` options instead of deep-importing route or storage
-internals:
-
-- `appRoutes` mounts app-owned HTTP handlers before Frick's built-in routes.
-  Use it for REST endpoints, OAuth callbacks, and webhooks that belong to the
-  product rather than the sync framework. Routes run in declaration order and
-  return `true` when they handled a request or `false` to fall through.
-- `jobs.handlers` registers durable background job handlers by job type. The
-  worker claims rows from the framework job store, retries retryable failures,
-  and emits lifecycle telemetry.
-- `recurring.jobs` re-enqueues registered job types on a time-window schedule
-  without a separate cron process. Each recurring spec resolves one or more
-  `(tenantId, payload)` targets and Frick applies an idempotency key per tenant
-  and window.
-
-```ts
-import { createFrickServer } from "@fricken/server";
-import { schema } from "./schema.js";
-
-export const server = createFrickServer({
-  schema,
-  appRoutes: [
-    {
-      pathPrefix: "/webhooks/payments",
-      method: "POST",
-      async handle(req, res) {
-        // Verify the webhook signature before enqueueing app work.
-        res.writeHead(202, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true }));
-        return true;
-      },
-    },
-  ],
-  jobs: {
-    handlers: {
-      "reports.recompute": async ({ payload }) => {
-        const input = payload as { reportId?: string };
-        return { status: "completed", result: { reportId: input.reportId } };
-      },
-    },
-  },
-  recurring: {
-    jobs: [
-      {
-        name: "reports.hourly-recompute",
-        jobType: "reports.recompute",
-        intervalMs: 60 * 60 * 1000,
-        resolveTargets: () => [{ tenantId: "_default", payload: {} }],
-      },
-    ],
-  },
-});
-```
-
-Keep these handlers small and framework-facing. If a handler needs product
-tables, service credentials, or third-party SDK clients, initialize those in
-app code and pass only the documented Frick primitives into the framework.
-
-## Next steps
-
-Once you have an app skeleton, grow it with the `scaffold` family:
-
-- `frick scaffold object <Name>` — append a PascalCase object type stub to
-  `src/schema.ts`. Idempotent — refuses to add a duplicate.
-- `frick scaffold stream <Name>` — same, but for streams.
-- `frick scaffold projection <name>` — kebab-case projection name; creates a
-  new file under `src/projections/<name>.ts` and wires it into `src/server.ts`
-  via the projection markers.
-
-Search indexes registered through `createFrickServer({ search: { indexes } })`
-are indexed by the framework, but query access is conservative. App-provided
-indexes over objects, streams, or projections require an explicit `policyHooks`
-allow for the `search.query` action before tenant users can query them; admin
-principals can still query for inspection and operations.
+Use `--name` for a custom app name, `--version` for its initial schema version, and `--mcp` for the inspection bridge configuration. Initialization writes files without installing Node dependencies. For server configuration and app-owned behavior see [Operations](./operations.md).
 
 ## Product analytics
 
@@ -413,53 +273,6 @@ For schema evolution and the migration story, see
 [operations.md](./operations.md#backup-and-restore) and the framework
 hardening spec in `internal/`.
 
-## Templates evolution
+## Updating an existing scaffold
 
-The templates are inlined as TypeScript modules under
-`apps/cli/src/templates/` and are versioned with the framework — running
-`frick init` always produces a layout compatible with the current
-`@fricken/server` cut. We do not promise forward compatibility with older
-`@fricken/*` releases. To upgrade an existing scaffold, bump the dependency
-pins in your app's `package.json` and re-run `frick schema check` to catch
-any drift; we do not currently ship an automatic re-scaffold path.
-
-### Atomic native object commands (Rust host)
-
-Trusted server handlers can use `FrickStore::apply_object_batch(app_id, mutations,
-writer_user_id)` to atomically compare and mutate native schema-packed, encrypted
-objects across tenants in one app. Every `ObjectMutation::{Check,Upsert,Delete}`
-carries a tenant/type/id and `expected_version`: `None` requires absence,
-`Some(n)` requires exactly that positive version, including for LWW schemas.
-Duplicate keys are rejected; put the precondition on an Upsert/Delete rather than
-adding a second Check for that key. `read_object_versioned` returns a value and
-its version from the same row. Independent reads are not a multi-row snapshot;
-use a command revision guard/retry protocol when assembling a snapshot.
-
-Batches are bounded to 4096 entries and 8 MiB of packed upsert data. SQLite holds
-the connection mutex through a synchronous RAII transaction; PostgreSQL uses an
-RAII transaction and a conservative object-table write lock. Precondition, packing and statement failures roll back the batch. PostgreSQL
-transport failure or cancellation during COMMIT can leave an unknown outcome;
-use a command receipt in the same batch to reconcile before retrying. Check-only entries and absent
-Deletes produce no events. Successful upserts/deletes notify listeners only after
-commit with frozen committed payloads. Notifications/projectors remain best-effort,
-not a durable outbox. These APIs do not run route authorization or policy hooks:
-the trusted host must authorize every affected tenant and app before invoking them.
-
-### Password-auth availability and logout
-
-The built-in auth limiter retains at most 8192 fixed-size identity digests and
-expires fixed-window buckets. At capacity, new identities are rejected until
-capacity expires; existing identities retain their own attempt budgets. This is
-an in-process defense, not a distributed or client-IP limiter. Hosts should add
-fair ingress admission controls rather than relying on a shared global quota.
-
-Logout returns an internal-error response if deleting the durable session fails.
-Clients must not claim server-side revocation succeeded after that failure or a
-transport timeout; retain an explicit retry/reconciliation path. An already
-absent token remains an idempotent successful logout. No account or session
-migration is required.
-
-Email/password signup does not prove ownership of the supplied email address.
-Hosts requiring verified identity must add an actual confirmation delivery/proof
-flow, or restrict enrollment to operator-approved identities and invitations;
-operator approval alone must not be presented as email verification.
+`frick init` creates a new directory layout. Existing apps keep their source files. If an older scaffold has both `src/main.rs` and an independently authored `src/schema.ts`, compare the definitions before adopting the new flow. Move app-owned types into the Rust builder, regenerate, and use the generated schema in the TypeScript client. Keep published type and field IDs stable.

@@ -73,6 +73,10 @@ class FrickSyncSocketTest {
                 onOpen(webSocket)
             }
 
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, reason)
+            }
+
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                 val decoded = FrickMsgPack.decodeFrame(bytes.toByteArray()) ?: return
                 received.add(decoded)
@@ -679,14 +683,16 @@ class FrickSyncSocketTest {
         )
         val socket = newSocket()
         try {
-            socket.awaitReady()
+            assertNotNull(socket.awaitReady())
             val ex = try {
-                socket.upsertObject(
-                    type = "Conversation",
-                    id = "c-1",
-                    value = mapOf("title" to "x"),
-                    expectedVersion = 0,
-                )
+                withTimeout(TEST_TIMEOUT_MS) {
+                    socket.upsertObject(
+                        type = "Conversation",
+                        id = "c-1",
+                        value = mapOf("title" to "x"),
+                        expectedVersion = 0,
+                    )
+                }
                 null
             } catch (e: FrickHttpException) {
                 e

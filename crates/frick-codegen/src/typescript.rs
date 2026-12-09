@@ -38,8 +38,20 @@ pub fn generate_typescript_bindings_with_options(
     schema: &FrickSchema,
     options: TypeScriptBindingsOptions<'_>,
 ) -> String {
-    let import_path = options.schema_import_path.unwrap_or("@fricken/protocol");
+    render_bindings(
+        schema,
+        options.schema_import_path.unwrap_or("@fricken/protocol"),
+        false,
+    )
+}
 
+/// Emit bindings for consumption from a downstream application's package.
+#[must_use]
+pub fn generate_typescript_bindings_for_app(schema: &FrickSchema) -> String {
+    render_bindings(schema, "@fricken/protocol", true)
+}
+
+fn dto_declarations(schema: &FrickSchema) -> Vec<String> {
     let mut declarations: Vec<String> = Vec::new();
     for object in &schema.objects {
         declarations.push(emit_dto(
@@ -56,6 +68,17 @@ pub fn generate_typescript_bindings_with_options(
     for signal in &schema.signals {
         declarations.push(emit_dto(&format!("{}Dto", signal.name), &signal.fields));
     }
+
+    declarations
+}
+
+fn render_bindings(schema: &FrickSchema, import_path: &str, app: bool) -> String {
+    let (bindings, runtime, schema_name) = if app {
+        ("@fricken/core", "@fricken/core", "schema")
+    } else {
+        ("../bindings.js", "../runtime.js", "foundationSchema")
+    };
+    let declarations = dto_declarations(schema);
 
     let mut stream_event_unions: Vec<String> = Vec::new();
     for stream in &schema.streams {
@@ -94,13 +117,24 @@ pub fn generate_typescript_bindings_with_options(
         "  PresenceBinding,".to_string(),
         "  SignalBinding,".to_string(),
         "  ProjectionBinding,".to_string(),
-        "} from \"../bindings.js\";".to_string(),
-        "import { bindSchema } from \"../bindings.js\";".to_string(),
-        "import type { FrickClient } from \"../runtime.js\";".to_string(),
+        format!("}} from {};", json_string(bindings)),
+        format!("import {{ bindSchema }} from {};", json_string(bindings)),
         format!(
-            "import {{ foundationSchema, type PlainObject }} from {};",
-            json_string(import_path)
+            "import type {{ FrickClient }} from {};",
+            json_string(runtime)
         ),
+        if app {
+            format!(
+                "import type {{ FrickSchema, PlainObject }} from {};\n\nexport const schema: FrickSchema = {};",
+                json_string(import_path),
+                serde_json::to_string_pretty(schema).expect("schema serializes")
+            )
+        } else {
+            format!(
+                "import {{ foundationSchema, type PlainObject }} from {};",
+                json_string(import_path)
+            )
+        },
         String::new(),
         declarations.join("\n\n"),
         String::new(),
@@ -108,9 +142,12 @@ pub fn generate_typescript_bindings_with_options(
         String::new(),
         bindings_interface,
         String::new(),
-        "/** Bind a client to the foundation schema and return the typed surface. */".to_string(),
+        format!(
+            "/** Bind a client to the {} schema and return the typed surface. */",
+            if app { "app" } else { "foundation" }
+        ),
         "export function bindFrickSchema(client: FrickClient): FrickBindings {".to_string(),
-        "  return bindSchema(client, foundationSchema) as unknown as FrickBindings;".to_string(),
+        format!("  return bindSchema(client, {schema_name}) as unknown as FrickBindings;"),
         "}".to_string(),
         String::new(),
         "/** Per-object field-id index, used at runtime to validate consumer calls. */".to_string(),

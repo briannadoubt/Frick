@@ -13,6 +13,10 @@ documents the stack version and the user-visible changes in that cut.
 
 ### Fixed
 
+- New apps build from one Rust schema. Object and stream scaffolds update that schema, generated web bindings use its runtime types, and `cargo run -- serve` starts the app. `frick schema check` validates the configured file or the scaffold’s local export.
+- Postgres writes use the database’s affected-row count, including statements without a RETURNING clause.
+- Android callers can await socket readiness immediately after connecting and across reconnect attempts.
+
 - **Postgres-backed servers now complete full store startup and report ready.** Schema identity recording uses `ON CONFLICT DO NOTHING` on Postgres instead of emitting SQLite-only `INSERT OR IGNORE`; migration-ledger reads dispatch to the Postgres query instead of returning `migrations_unavailable`; and the live Postgres suite now opens the complete `FrickStore` facade twice to cover identity recording, readiness data, and idempotent restart.
 - **Sync-socket object upserts now run application policy hooks.** `ObjectUpsert` frames use the same tightening-only `object.write` hook pipeline as HTTP object writes before anything reaches storage, closing a path where normal SDK writes could bypass app-owned authorization rules.
 - **Rust server OTLP traces now contain real request spans.** The Axum router emits one cardinality-safe server span per matched route, continues valid incoming W3C `traceparent` context, and records the response status. The programmatic HTTP exporter now also appends `/v1/traces` to the documented base endpoint (while accepting an already signal-specific URL), and its dedicated batch thread uses reqwest's blocking rustls client instead of panicking when an async resolver finds no Tokio reactor.
