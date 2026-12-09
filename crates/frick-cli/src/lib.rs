@@ -16,6 +16,7 @@ pub mod init_templates;
 pub mod mcp_config;
 pub mod output;
 pub mod paths;
+mod starter_schema;
 pub mod templates;
 
 use serde_json::{Value, json};

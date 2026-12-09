@@ -17,6 +17,7 @@ pub mod builder;
 pub mod lint;
 
 pub use builder::SchemaBuilder;
+pub use frick_protocol::FrickSchema;
 pub use lint::{
     FrickLintFinding, FrickLintResult, FrickLintSeverity, lint_schema, lint_schema_change,
 };

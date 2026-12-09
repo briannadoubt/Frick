@@ -35,12 +35,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use frick_protocol::schema::FrickSchema;
-use frick_protocol::validate_schema;
 use serde_json::{Value, json};
 
 use crate::argv::{FlagValue, ParsedArgs};
-use crate::errors::{CliError, EXIT_FAILURE, EXIT_OK};
+use crate::errors::{CliError, EXIT_OK};
 use crate::init_templates::{
     CrateDeps, InitVariables, crate_name_from, render_cargo_toml, render_gitignore, render_main_rs,
     render_readme_md,
@@ -199,36 +197,6 @@ fn write_file_fresh(path: &Path, body: &str, created: &mut Vec<String>) -> Resul
     Ok(())
 }
 
-/// Validate the empty scaffold schema in-process (the Rust analogue of the
-/// scaffold's `cargo test`): build the same defaults the scaffold encodes and
-/// run [`validate_schema`].
-fn schema_check_in_process(app_name: &str) -> (bool, Option<String>) {
-    let schema = FrickSchema {
-        name: app_name.to_string(),
-        schema_id: app_name.to_string(),
-        schema_version: "0.1.0".to_string(),
-        schema_revision: 1,
-        minimum_client_revision: 1,
-        minimum_server_revision: 1,
-        protocol: "frick.realtime".to_string(),
-        protocol_version: 1,
-        compatibility: "greenfield-cutover".to_string(),
-        hash: "scaffold".to_string(),
-        objects: Vec::new(),
-        streams: Vec::new(),
-        events: Vec::new(),
-        presences: Vec::new(),
-        signals: Vec::new(),
-        blobs: Vec::new(),
-        jobs: Vec::new(),
-        projections: Vec::new(),
-    };
-    match validate_schema(&schema) {
-        Ok(()) => (true, None),
-        Err(err) => (false, Some(err.to_string())),
-    }
-}
-
 /// Write the canonical Rust-DSL authoring crate (the source of truth).
 fn write_rust_scaffold(
     dir: &Path,
@@ -335,12 +303,6 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
         write_typescript_surface(dir, &ts_vars, &mut created)?;
     }
 
-    let (schema_ok, schema_error) = if opts.skip_schema_check {
-        (true, None)
-    } else {
-        schema_check_in_process(&opts.app_name)
-    };
-
     let mcp_config: Option<Value> = if opts.mcp {
         Some(create_mcp_client_config(&McpClientOptions {
             endpoint: format!("http://127.0.0.1:{}", opts.port),
@@ -360,10 +322,15 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
 
     let schema_record = if opts.skip_schema_check {
         json!({ "ok": true, "skipped": true })
-    } else if schema_ok {
-        json!({ "ok": true, "schemaId": opts.app_name, "schemaHash": "scaffold" })
     } else {
-        json!({ "ok": false, "error": schema_error })
+        let schema = crate::starter_schema::starter_schema(
+            &opts.app_name,
+            &init_vars.schema_id,
+            &opts.version,
+            &init_vars.schema_hash(),
+        )
+        .map_err(|error| CliError::failure("schema.invalid", error.to_string()))?;
+        json!({ "ok": true, "schemaId": schema.schema_id, "schemaHash": schema.hash })
     };
 
     let deps_kind = match &opts.crate_deps {
@@ -371,9 +338,8 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
         CrateDeps::Version(_) => "version",
     };
 
-    let ok = schema_ok;
     let mut record = serde_json::Map::new();
-    record.insert("ok".to_string(), json!(ok));
+    record.insert("ok".to_string(), json!(true));
     record.insert(
         "directory".to_string(),
         json!(opts.directory.to_string_lossy()),
@@ -392,5 +358,5 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
     record.insert("schemaCheck".to_string(), schema_record);
     out.emit(&Value::Object(record));
 
-    Ok(if ok { EXIT_OK } else { EXIT_FAILURE })
+    Ok(EXIT_OK)
 }
