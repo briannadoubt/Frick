@@ -16,6 +16,7 @@ pub mod admin;
 pub mod admin_push;
 pub mod blobs;
 pub mod inspect;
+mod mcp;
 pub mod objects;
 pub mod projections;
 pub mod push;
@@ -49,6 +50,7 @@ use crate::session::ensure_tenant_allowed;
 /// routers.
 pub fn dataplane_router(state: AppState) -> axum::Router {
     axum::Router::new()
+        .merge(mcp::router(state.clone()))
         .merge(objects::router(state.clone()))
         .merge(streams::router(state.clone()))
         .merge(signals::router(state.clone()))
