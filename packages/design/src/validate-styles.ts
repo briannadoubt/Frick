@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 /**
  * Raw styling-literal detection for handwritten component CSS.
  *
@@ -101,9 +99,4 @@ export function lintComponentStyles(source: string): StyleIssue[] {
   }
 
   return issues;
-}
-
-export function lintComponentStyleFile(path: string): string[] {
-  const source = readFileSync(path, "utf8");
-  return lintComponentStyles(source).map((issue) => `${path}:${issue.line} ${issue.message}`);
 }

@@ -7,6 +7,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+## 0.10.0 — 2026-12-21
+
 ### Added
 
 - Server: opt into authenticated MCP over HTTP with `FRICK_MCP_ENABLED=true`. Each app gets a read-only endpoint under its own base path. Set `FRICK_MCP_ALLOW_WRITES=true` to allow object mutations and stream appends.
@@ -16,6 +18,10 @@ documents the stack version and the user-visible changes in that cut.
 - **Rust store: atomic native object batches for trusted server commands.** Bounded, cross-tenant/single-app batches with exact version checks, SQLite/PostgreSQL transactional rollback, commit-only notifications, and single-row versioned reads.
 
 ### Fixed
+
+- Server: start registration-lock backoff after password verification so slow requests preserve the full wait period.
+
+- Browser imports of `@fricken/protocol` and `@fricken/design` no longer pull in Node signing or filesystem dependencies. Node entry points retain those helpers.
 
 - CLI: fix blocked stdio responses from `frick mcp`. Runtime MCP configuration tools and resources now omit the bridge token.
 - MCP: fix `frick_append_event` to use the server's `/append` route and accept an optional `requestId` for retries.

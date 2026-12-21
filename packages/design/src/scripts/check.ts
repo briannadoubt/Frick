@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { frickDesignDefinition } from "../frick.design.js";
 import { validateDesign } from "../validate.js";
-import { lintComponentStyleFile } from "../validate-styles.js";
+import { lintComponentStyleFile } from "../validate-style-file.js";
 
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const componentStylePath = resolve(repoRoot, "packages/design-web/src/components.css");
