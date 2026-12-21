@@ -80,6 +80,7 @@ pub use email::{
     RecordingEmailAdapter, ResendEmailAdapter,
 };
 pub use error::{LimitKind, ServerError};
+pub use frick_mcp::ObjectPermissions as McpObjectPermissions;
 pub use gateway::{CloseTarget, GatewayHub};
 pub use http::{AppState, AppStateInner, respond_error};
 pub use principal::{DEFAULT_APP_ID, DEFAULT_TENANT_ID, Principal, PrincipalScope};

@@ -9,9 +9,16 @@ documents the stack version and the user-visible changes in that cut.
 
 ### Added
 
+- Server: opt into authenticated MCP over HTTP with `FRICK_MCP_ENABLED=true`. Each app gets a read-only endpoint under its own base path. Set `FRICK_MCP_ALLOW_WRITES=true` to allow object mutations and stream appends.
+- MCP: list and read objects on both transports. Create checks for an absent ID, and updates and deletes require an exact version. Added authenticated single-record GET and conditional mutation routes.
+- MCP: configure per-type object permissions with `FRICK_MCP_OBJECT_PERMISSIONS` on HTTP and stdio. Restricted tools now advertise only allowed types and reject denied calls.
+
 - **Rust store: atomic native object batches for trusted server commands.** Bounded, cross-tenant/single-app batches with exact version checks, SQLite/PostgreSQL transactional rollback, commit-only notifications, and single-row versioned reads.
 
 ### Fixed
+
+- CLI: fix blocked stdio responses from `frick mcp`. Runtime MCP configuration tools and resources now omit the bridge token.
+- MCP: fix `frick_append_event` to use the server's `/append` route and accept an optional `requestId` for retries.
 
 - New apps build from one Rust schema. Object and stream scaffolds update that schema, generated web bindings use its runtime types, and `cargo run -- serve` starts the app. `frick schema check` validates the configured file or the scaffold’s local export.
 - Postgres writes use the database’s affected-row count, including statements without a RETURNING clause.

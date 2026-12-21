@@ -1,6 +1,8 @@
 //! `/objects` data-plane routes (`src/server.ts:1745-1860`):
 //! list, optimistic-concurrency upsert, and idempotent delete.
 
+mod conditional;
+
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -32,8 +34,12 @@ pub fn router(state: AppState) -> axum::Router {
         .route("/objects", get(list_objects))
         .route(
             "/objects/:type/:id",
-            post(write_object).put(write_object).delete(delete_object),
+            get(conditional::read)
+                .post(write_object)
+                .put(write_object)
+                .delete(delete_object),
         )
+        .route("/objects/:type/:id/mutate", post(conditional::mutate))
         .with_state(state)
 }
 

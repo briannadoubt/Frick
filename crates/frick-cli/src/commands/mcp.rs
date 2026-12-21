@@ -7,8 +7,8 @@
 
 use crate::argv::ParsedArgs;
 use crate::errors::{CliError, EXIT_OK};
-use crate::mcp_config::{McpClientOptions, create_mcp_client_config, normalize_endpoint};
 use crate::output::Output;
+use frick_mcp::{FrickMcpOptions, ObjectPermissions, create_mcp_client_config, normalize_endpoint};
 
 const DEFAULT_FRICK_ENDPOINT: &str = "http://127.0.0.1:4099";
 
@@ -21,20 +21,13 @@ pub async fn mcp_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Result<i3
     }
     // Run the stdio bridge over the real frick-mcp server; blocks until stdin
     // closes (the TS `runFrickMcpStdio` likewise runs until the transport ends).
-    let mcp_options = frick_mcp::FrickMcpOptions {
-        endpoint: Some(options.endpoint.clone()),
-        token: options.token.clone(),
-        tenant_id: options.tenant_id.clone(),
-        user_id: options.user_id.clone(),
-        allow_writes: options.allow_writes,
-    };
-    frick_mcp::run_frick_mcp_stdio(&mcp_options)
+    frick_mcp::run_frick_mcp_stdio(&options)
         .await
         .map_err(|err| CliError::failure("cli.mcp.io", err.to_string()))?;
     Ok(EXIT_OK)
 }
 
-fn read_options(parsed: &ParsedArgs) -> Result<McpClientOptions, CliError> {
+fn read_options(parsed: &ParsedArgs) -> Result<FrickMcpOptions, CliError> {
     let endpoint_raw = parsed
         .flag_str("endpoint")
         .map(ToString::to_string)
@@ -46,8 +39,9 @@ fn read_options(parsed: &ParsedArgs) -> Result<McpClientOptions, CliError> {
     // `--readonly` wins over `--allow-writes`.
     let allow_writes = parsed.flag_truthy("allow-writes") && !parsed.flag_truthy("readonly");
 
-    Ok(McpClientOptions {
-        endpoint,
+    Ok(FrickMcpOptions {
+        endpoint: Some(endpoint),
+        object_permissions: ObjectPermissions::from_env().map_err(CliError::usage)?,
         token: parsed.flag_str("token").map(ToString::to_string),
         tenant_id: parsed.flag_str("tenant").map(ToString::to_string),
         user_id: parsed.flag_str("user").map(ToString::to_string),

@@ -22,7 +22,9 @@ pub struct FrickMcpOptions {
     pub tenant_id: Option<String>,
     /// `x-frick-user` value.
     pub user_id: Option<String>,
-    /// When true, the write tool `frick_append_event` is listed and callable.
+    /// Optional per-type allowlist. Global read-only mode always wins.
+    pub object_permissions: Option<crate::ObjectPermissions>,
+    /// Allow mutation tools subject to the per-type allowlist.
     pub allow_writes: bool,
 }
 
@@ -65,14 +67,18 @@ pub fn create_mcp_client_config(options: &FrickMcpOptions) -> Value {
         args.push(Value::String("--token".into()));
         args.push(Value::String(token.into()));
     }
-    json!({
+    let mut config = json!({
         "ok": true,
         "transport": "stdio",
         "command": "frick",
         "args": args,
         "endpoint": endpoint,
         "readonly": !options.allow_writes,
-    })
+    });
+    if let Some(policy) = &options.object_permissions {
+        config["env"] = json!({ (crate::PERMISSIONS_ENV): json!(policy).to_string() });
+    }
+    config
 }
 
 /// JS truthiness for strings: a present, non-empty value (the TS guard is
@@ -115,6 +121,7 @@ mod tests {
             tenant_id: Some("t".into()),
             user_id: Some("u".into()),
             allow_writes: true,
+            object_permissions: None,
         };
         let cfg = create_mcp_client_config(&options);
         assert_eq!(cfg["readonly"], false);

@@ -885,6 +885,140 @@ names, trace-id body correlation, and optional `traceparent` injection from a
 host-provided telemetry runtime. They do not bundle or initialize native OTel
 SDKs, and native sync socket telemetry is still pending.
 
+## Mounted MCP endpoint
+
+Set `FRICK_MCP_ENABLED=true` before starting the server, or set
+`config.mcp_enabled = true` before calling `create_frick_server`. The default
+is off in every environment. Enabling it reserves `/mcp` on a single-app
+server and `<base_path>/mcp` for each registered app on a multi-app server.
+For example, an app mounted at `/chat` gets `/chat/mcp`.
+
+Connect a [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+client using a Frick session bearer on every request. Use HTTPS for remote
+access. The endpoint accepts JSON POSTs and returns JSON replies or an empty
+202 for notifications. GET returns 405. There is no SSE stream, separate
+MCP session, or OAuth sign-in flow. Clients sending an `Origin` need a
+matching entry in `FRICK_ALLOWED_ORIGINS`. The bare `*` is ignored for MCP.
+
+With an active session in `FRICK_SESSION_TOKEN`, check the local endpoint:
+
+```sh
+curl http://127.0.0.1:4099/mcp \
+  -H "Authorization: Bearer $FRICK_SESSION_TOKEN" \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}'
+```
+
+### MCP access modes
+
+| FRICK_MCP_ENABLED | FRICK_MCP_ALLOW_WRITES | Mounted endpoint |
+| --- | --- | --- |
+| false or unset | any | Disabled |
+| true | false or unset | Read-only |
+| true | true | Reads, object changes and stream appends |
+
+Both settings are server-wide and take effect on restart. In embedded Rust
+set `config.mcp_enabled` and `config.mcp_allow_writes` before boot. With writes
+disabled the server hides mutation tools and rejects direct calls to them.
+With writes enabled, `frick_append_event` uses the app's `POST /append` handler.
+Object and stream operations use the caller's tenant, app and access policies.
+These settings only control the mounted MCP endpoint. They do not restrict
+direct API access or change the separate stdio bridge.
+
+Example arguments for `frick_append_event` on an app with a Chat stream:
+
+```json
+{"stream":"Chat","key":"room-1","eventType":"message","payload":{"text":"Hello"},"requestId":"chat-message-42"}
+```
+
+Use a distinct `requestId` per append and reuse it when retrying that append.
+Omitting it generates a fresh UUID on every call.
+
+Read `frick://schema/current` for the app schema.
+Health and readiness describe the whole server. Inspection tools retain
+their separate access checks, so ordinary production sessions cannot use
+admin inspection. Enabling MCP leaves inspection settings unchanged.
+
+### MCP object permissions
+
+Set `FRICK_MCP_OBJECT_PERMISSIONS` to a JSON allowlist keyed by exact,
+case-sensitive schema type names. For example, to let agents read customers,
+edit notes without deleting them, and fully manage drafts, start the server
+with these environment variables.
+
+```sh
+export FRICK_MCP_ENABLED=true
+export FRICK_MCP_ALLOW_WRITES=true
+export FRICK_MCP_OBJECT_PERMISSIONS='{"Customer":["read"],"Note":["read","create","update"],"Draft":["read","create","update","delete"]}'
+```
+
+| Setting | Effect |
+| --- | --- |
+| Unset | Preserve the global access mode for all types. |
+| `{}` | Disable all five object tools. |
+| JSON map | Deny unlisted types and omitted operations. An empty array grants nothing. |
+
+- `read` controls both list and single-record reads. The four grants are
+  independent. An update or delete still needs a current version and normal
+  record visibility, even when supplied by a caller without MCP read access.
+- The global write switch must be on for create, update or delete. Object
+  rules leave stream appends, schema discovery and inspection unchanged.
+- Tool discovery lists only the permitted type names for each operation.
+  Operations without a permitted type are hidden. Direct calls to denied
+  operations return an MCP tool error before accessing the record.
+- Malformed JSON, a blank value, duplicate type keys and unknown operations
+  fail startup. There is no wildcard. On a multi-app server the same rules
+  apply to all apps, intersected with each app's schema.
+- Configure the process serving MCP and restart it. For mounted HTTP set the
+  variable on the server. For stdio set it on `frick mcp` or `frick-mcp` and
+  use `--allow-writes` for mutations. The stdio bridge calls the normal HTTP
+  API independently of the mounted MCP endpoint. Its `--print-config`
+  includes the allowlist in `env`. Enforce restrictions for all API clients
+  with app authorization policies.
+- Embedded servers can set `config.mcp_object_permissions` to
+  `Some(frick_server::McpObjectPermissions::parse(r#"{"Note":["read"]}"#)?)`.
+  Embedded bridges use `FrickMcpOptions::object_permissions`.
+
+### MCP object tools
+
+Use the schema type name and the record ID. These examples use a `Note`
+type with a `body` field. Replace the example versions with the actual
+versions returned by your server.
+
+| Tool | Example arguments |
+| --- | --- |
+| `frick_list_objects` | `{"type":"Note"}` |
+| `frick_create_object` | `{"type":"Note","id":"n1","fields":{"body":"First draft"}}` |
+| `frick_read_object` | `{"type":"Note","id":"n1"}` |
+| `frick_update_object` | `{"type":"Note","id":"n1","expectedVersion":1,"fields":{"body":"Revised"}}` |
+| `frick_delete_object` | `{"type":"Note","id":"n1","expectedVersion":2}` |
+
+List and read work in read-only mode. To change records, enable mounted
+writes or start the CLI bridge with `--allow-writes`. The
+[object allowlist](#mcp-object-permissions) can narrow access further.
+
+- List returns the visible rows in `data`. Read returns `object` and `version`.
+  Missing and hidden records both return 404 on read.
+- Create requires an unused ID. In owner-scoped mode, new rows of types
+  declaring `ownerUserId` belong to the caller. Updates cannot transfer ownership.
+- Update replaces each supplied top-level field, preserving omitted fields.
+  Keep the ID outside `fields`. Update and delete require a visible row and
+  write permission. A read grant alone cannot change someone else's owned row.
+- The server checks versions atomically even on last-write-wins types.
+  Duplicate creates and version mismatches return 409. On conflict, read the
+  object again and review the changes before retrying. Tool failures set
+  `isError` and HTTP failures include `structuredContent.status`.
+
+Both transports use the app's authenticated data plane. The single-record
+routes are `GET /objects/:type/:id` and `POST /objects/:type/:id/mutate`.
+For POST, pass `operation` (`create`, `update`, or `delete`) with the same
+`fields` and `expectedVersion` as the tool. The path supplies the type and ID.
+These routes are available independently of the mounted MCP switch, so
+the stdio bridge can use them on an updated server.
+
+## CLI MCP bridge
+
 For agents that need live runtime context, `frick mcp` runs a stdio MCP server
 owned by the same CLI. It defaults to read-only and exposes documented health,
 readiness, inspection, stream-read, job, schema, and structured-error

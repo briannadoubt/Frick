@@ -6,12 +6,12 @@ use std::io::{self, Write};
 #[tokio::main]
 async fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    let stdout = io::stdout();
-    let stderr = io::stderr();
-    let mut stdout_lock = stdout.lock();
-    let mut stderr_lock = stderr.lock();
-    let code = frick_cli::run(&argv, &mut stdout_lock, &mut stderr_lock).await;
-    let _ = stdout_lock.flush();
-    let _ = stderr_lock.flush();
+    // MCP writes from Tokio's blocking pool. A lock held across run()
+    // would prevent that thread from flushing even the first response.
+    let mut stdout = io::stdout();
+    let mut stderr = io::stderr();
+    let code = frick_cli::run(&argv, &mut stdout, &mut stderr).await;
+    let _ = stdout.flush();
+    let _ = stderr.flush();
     std::process::exit(code);
 }

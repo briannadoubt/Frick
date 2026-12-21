@@ -22,6 +22,12 @@ cargo run -- serve
 
 Open `http://127.0.0.1:4099/schema` to see the generated Warehouse type. See [App authoring](./docs/authoring.md) for clients and additional schema types.
 
+Set `FRICK_MCP_ENABLED=true` to expose an authenticated
+[MCP endpoint](docs/operations.md#mounted-mcp-endpoint) at `/mcp` on each app.
+It defaults to read-only. Add `FRICK_MCP_ALLOW_WRITES=true` for object changes and stream appends.
+Use [`FRICK_MCP_OBJECT_PERMISSIONS`](docs/operations.md#mcp-object-permissions)
+to restrict reads, creates, updates and deletes by object type.
+
 ## Framework development
 
 The backend lives in the Cargo workspace. Build and gate it from the repo root:
