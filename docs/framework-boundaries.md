@@ -9,8 +9,10 @@ Status: Contract baseline audit.
 - `@fricken/react`: React provider and hooks over `@fricken/core`.
 - `@fricken/devtools`: embeddable React DevTools widgets for client sync status,
   pending mutations, optimistic overlays, and runtime diagnostics.
-- `@fricken/mcp`: read-only MCP server for inspecting a running Frick app's
-  schema, health, resources, and runtime metadata from agent harnesses.
+- `frick-mcp` provides the shared tools for the CLI stdio bridge and the
+  optional server-mounted HTTP endpoint. Both default to read-only access.
+  [Object changes and stream appends](operations.md#mcp-access-modes) require
+  explicit write access and the app's normal authorization checks.
 - `@fricken/agent-kit`: portable guidance pack that installs Frick skills,
   agent profiles, Cursor rules, and shared spine references into scaffolded
   apps.

@@ -909,6 +909,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -947,6 +948,7 @@ dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
  "ece",
+ "frick-mcp",
  "frick-protocol",
  "frick-schema",
  "frick-store",

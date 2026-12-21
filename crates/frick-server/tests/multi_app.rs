@@ -49,6 +49,14 @@ fn test_config() -> FrickConfig {
 fn app_schema(id: &str) -> FrickSchema {
     SchemaBuilder::new(id, id)
         .hash(format!("{id}-hash"))
+        .event("message", 1, |e| e.field(field::string("text", 1)))
+        .stream("Chat", 1, |s| {
+            s.key_field(field::string("room", 1)).event("message")
+        })
+        .object("OwnedNote", 2, |o| {
+            o.field(field::string("body", 1))
+                .field(field::string("ownerUserId", 2))
+        })
         .object("Note", 1, |o| o.field(field::string("body", 1).required()))
         .build()
         .expect("app schema validates")
@@ -59,12 +67,16 @@ fn app_schema(id: &str) -> FrickSchema {
 /// paths resolve to no app (path untouched) and the data plane is reached only
 /// under `/a/*` and `/b/*`.
 async fn boot_two_app_server() -> FrickServer {
+    boot_apps_with_config(test_config()).await
+}
+
+async fn boot_apps_with_config(config: FrickConfig) -> FrickServer {
     let apps = vec![
         AppDefinition::new("app-a", "/a", app_schema("app-a")),
         AppDefinition::new("app-b", "/b", app_schema("app-b")),
     ];
     let mut server = create_frick_server_with_apps(
-        test_config(),
+        config,
         // The STORE schema must declare every object type the apps write (the
         // store validates writes against it). Both apps share the `Note`
         // structure, so a single store schema covers them. HTTP error envelopes
@@ -442,4 +454,309 @@ fn extract_json_string(body: &str, key: &str) -> String {
 
 fn bearer(token: &str) -> String {
     format!("Bearer {token}")
+}
+
+#[tokio::test]
+async fn mcp_mounts_under_each_app_and_returns_its_schema() {
+    let mut config = test_config();
+    config.mcp_enabled = true;
+    let mut server = boot_apps_with_config(config).await;
+    let port = server.port();
+    let auth = bearer(&dev_login(port, "user-ada").await);
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"frick://schema/current"}}"#;
+    for (path, id) in [("/a/mcp", "app-a"), ("/b/mcp", "app-b")] {
+        let reply = http(port, "POST", path, &[("Authorization", &auth)], body).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        let rpc: serde_json::Value = serde_json::from_str(&reply.body).unwrap();
+        assert_eq!(rpc["result"]["structuredContent"]["schemaId"], id);
+    }
+    assert_eq!(http(port, "POST", "/mcp", &[], body).await.status, 404);
+    server.close().await;
+}
+
+#[tokio::test]
+async fn mounted_mcp_appends_once_in_the_selected_app() {
+    let config = load_frick_config(&std::collections::BTreeMap::from([
+        ("FRICK_ENV".to_owned(), "test".to_owned()),
+        ("FRICK_DB_PATH".to_owned(), ":memory:".to_owned()),
+        ("FRICK_PORT".to_owned(), "0".to_owned()),
+        ("FRICK_MCP_ENABLED".to_owned(), "true".to_owned()),
+        ("FRICK_MCP_ALLOW_WRITES".to_owned(), "true".to_owned()),
+    ]))
+    .unwrap();
+    let mut server = boot_apps_with_config(config).await;
+    let port = server.port();
+    let auth = bearer(&dev_login(port, "user-ada").await);
+    let rpc = async |method: &str, params: serde_json::Value| {
+        let body = serde_json::json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
+        let reply = http(
+            port,
+            "POST",
+            "/a/mcp",
+            &[("Authorization", &auth)],
+            &body.to_string(),
+        )
+        .await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        serde_json::from_str::<serde_json::Value>(&reply.body).unwrap()["result"].clone()
+    };
+    let tools = rpc("tools/list", serde_json::json!({})).await;
+    assert!(tools.to_string().contains("frick_append_event"));
+    assert!(tools.to_string().contains("frick_read_stream"));
+    let config = rpc("tools/call", serde_json::json!({"name":"frick_mcp_config"})).await;
+    assert_eq!(config["structuredContent"]["readonly"], false);
+    let append = serde_json::json!({"name":"frick_append_event","arguments":{
+        "stream":"Chat","key":"room","eventType":"message","payload":{"text":"hello"},
+        "requestId":"mcp-1","appId":"app-b","tenantId":"spoof"
+    }});
+    for _ in 0..2 {
+        let result = rpc("tools/call", append.clone()).await;
+        assert_eq!(result["isError"], false, "{result}");
+        let event = &result["structuredContent"]["event"];
+        assert_eq!(event["appId"], "app-a");
+        assert_ne!(event["tenantId"], "spoof");
+        assert_eq!(event["sequence"], 1);
+    }
+    for (path, count) in [("/a/streams/Chat/room", 1), ("/b/streams/Chat/room", 0)] {
+        let reply = http(port, "GET", path, &[("Authorization", &auth)], "").await;
+        let page: serde_json::Value = serde_json::from_str(&reply.body).unwrap();
+        assert_eq!(page["data"].as_array().unwrap().len(), count);
+    }
+    server.close().await;
+}
+
+#[tokio::test]
+async fn stdio_bridge_appends_through_live_server() {
+    use frick_mcp::{FrickMcpOptions, FrickMcpServer, ReqwestHttpCall};
+    use serde_json::json;
+
+    // The stdio bridge uses the normal data plane with mounted MCP disabled.
+    let mut server = boot_two_app_server().await;
+    let port = server.port();
+    let bridge = FrickMcpServer::new(
+        &FrickMcpOptions {
+            endpoint: Some(format!("http://127.0.0.1:{port}/a")),
+            token: Some(dev_login(port, "user-mcp").await),
+            allow_writes: true,
+            ..Default::default()
+        },
+        std::sync::Arc::new(ReqwestHttpCall::new()),
+    );
+    let reply = bridge
+        .handle(&json!({
+            "jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"frick_append_event","arguments":{
+                "stream":"Chat","key":"room","eventType":"message","payload":{"text":"hello"}
+            }}
+        }))
+        .await
+        .unwrap();
+    assert_eq!(reply["result"]["isError"], false, "{reply}");
+    assert_eq!(reply["result"]["structuredContent"]["event"]["sequence"], 1);
+    server.close().await;
+}
+
+async fn object_rpc(
+    port: u16,
+    app: &str,
+    token: &str,
+    name: &str,
+    args: serde_json::Value,
+) -> serde_json::Value {
+    let message = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+        "name":name,"arguments":args
+    }});
+    let reply = http(
+        port,
+        "POST",
+        &format!("/{app}/mcp"),
+        &[("Authorization", &bearer(token))],
+        &message.to_string(),
+    )
+    .await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let parsed: serde_json::Value = serde_json::from_str(&reply.body).unwrap();
+    let result = &parsed["result"];
+    assert!(result["isError"].is_boolean(), "{parsed}");
+    result.clone()
+}
+
+#[tokio::test]
+async fn mounted_object_lifecycle_is_versioned_and_scoped() {
+    use serde_json::json;
+    let mut config = test_config();
+    config.mcp_enabled = true;
+    config.mcp_allow_writes = true;
+    let mut server = boot_apps_with_config(config).await;
+    let port = server.port();
+    let owner = dev_login(port, "user-ada").await;
+    let other = dev_login(port, "user-bea").await;
+    let call =
+        async |name: &str, args: serde_json::Value| object_rpc(port, "a", &owner, name, args).await;
+    let record = json!({"type":"OwnedNote","id":"a/b ?#%"});
+    let mut create = record.clone();
+    create["fields"] = json!({"body":"before"});
+    let created = call("frick_create_object", create.clone()).await;
+    assert_eq!(created["structuredContent"]["version"], 1, "{created}");
+    let duplicate = call("frick_create_object", create).await;
+    assert_eq!(duplicate["isError"], true);
+    assert_eq!(duplicate["structuredContent"]["status"], 409);
+    let list = call("frick_list_objects", json!({"type":"OwnedNote"})).await;
+    assert_eq!(list["structuredContent"]["data"][0]["body"], "before");
+    let mut update = record.clone();
+    update["fields"] = json!({"body":"after"});
+    update["expectedVersion"] = json!(1);
+    let mut delete = record.clone();
+    delete["expectedVersion"] = json!(1);
+    for (app, token) in [("a", &other), ("b", &owner)] {
+        for (name, args) in [
+            ("frick_read_object", &record),
+            ("frick_update_object", &update),
+            ("frick_delete_object", &delete),
+        ] {
+            let denied = object_rpc(port, app, token, name, args.clone()).await;
+            assert_eq!(denied["isError"], true, "{denied}");
+            assert_eq!(denied["structuredContent"]["status"], 404, "{denied}");
+        }
+    }
+    let changed = call("frick_update_object", update.clone()).await;
+    assert_eq!(changed["structuredContent"]["version"], 2, "{changed}");
+    for (name, args) in [
+        ("frick_update_object", update),
+        ("frick_delete_object", delete.clone()),
+    ] {
+        let stale = call(name, args).await;
+        assert_eq!(stale["structuredContent"]["status"], 409);
+    }
+    let read = call("frick_read_object", record.clone()).await;
+    let row = &read["structuredContent"];
+    assert_eq!(row["version"], 2);
+    assert_eq!(row["object"]["body"], "after");
+    assert_eq!(row["object"]["ownerUserId"], "user-ada");
+    assert_eq!(
+        call("frick_delete_object", record.clone()).await["isError"],
+        true
+    );
+    delete["expectedVersion"] = row["version"].clone();
+    let deleted = call("frick_delete_object", delete).await;
+    assert_eq!(deleted["structuredContent"]["deleted"], true, "{deleted}");
+    assert_eq!(
+        call("frick_read_object", record).await["structuredContent"]["status"],
+        404
+    );
+    server.close().await;
+}
+
+#[tokio::test]
+async fn stdio_object_tools_use_the_same_versioned_routes() {
+    use frick_mcp::{FrickMcpOptions, FrickMcpServer, ReqwestHttpCall};
+    use serde_json::json;
+    let mut server = boot_two_app_server().await;
+    let port = server.port();
+    let bridge = FrickMcpServer::new(
+        &FrickMcpOptions {
+            endpoint: Some(format!("http://127.0.0.1:{port}/a")),
+            token: Some(dev_login(port, "user-ada").await),
+            allow_writes: true,
+            ..Default::default()
+        },
+        std::sync::Arc::new(ReqwestHttpCall::new()),
+    );
+    let call = async |name: &str, args: serde_json::Value| {
+        let reply = bridge
+            .handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":name,"arguments":args}}))
+            .await
+            .unwrap();
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        reply["result"]["structuredContent"].clone()
+    };
+    let mut args = json!({"type":"Note","id":"id/1","fields":{"body":"one"}});
+    let created = call("frick_create_object", args.clone()).await;
+    args["expectedVersion"] = created["version"].clone();
+    args["fields"]["body"] = json!("two");
+    call("frick_update_object", args).await;
+    let mut key = json!({"type":"Note","id":"id/1"});
+    let row = call("frick_read_object", key.clone()).await;
+    assert_eq!(row["object"]["body"], "two");
+    key["expectedVersion"] = row["version"].clone();
+    call("frick_delete_object", key).await;
+    let list = call("frick_list_objects", json!({"type":"Note"})).await;
+    assert_eq!(list["data"], json!([]));
+    server.close().await;
+}
+
+#[tokio::test]
+async fn mounted_permissions_restrict_types_and_operations() {
+    use serde_json::json;
+    let config = load_frick_config(&std::collections::BTreeMap::from([
+        ("FRICK_ENV".to_owned(), "test".to_owned()),
+        ("FRICK_DB_PATH".to_owned(), ":memory:".to_owned()),
+        ("FRICK_PORT".to_owned(), "0".to_owned()),
+        ("FRICK_MCP_ENABLED".to_owned(), "true".to_owned()),
+        ("FRICK_MCP_ALLOW_WRITES".to_owned(), "true".to_owned()),
+        (
+            "FRICK_MCP_OBJECT_PERMISSIONS".to_owned(),
+            r#"{"Note":["read","create"],"OwnedNote":["create","update"],"OtherApp":["delete"]}"#
+                .to_owned(),
+        ),
+    ]))
+    .unwrap();
+    let mut server = boot_apps_with_config(config).await;
+    let port = server.port();
+    let token = dev_login(port, "user-ada").await;
+    let reply = http(
+        port,
+        "POST",
+        "/a/mcp",
+        &[("Authorization", &bearer(&token))],
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+    )
+    .await;
+    let discovery: serde_json::Value = serde_json::from_str(&reply.body).unwrap();
+    let tools = discovery["result"]["tools"].as_array().unwrap();
+    assert!(!reply.body.contains("frick_delete_object"));
+    for (name, kinds) in [
+        ("frick_read_object", json!(["Note"])),
+        ("frick_list_objects", json!(["Note"])),
+        ("frick_create_object", json!(["Note", "OwnedNote"])),
+        ("frick_update_object", json!(["OwnedNote"])),
+    ] {
+        let tool = tools.iter().find(|t| t["name"] == name).unwrap();
+        assert_eq!(tool["inputSchema"]["properties"]["type"]["enum"], kinds);
+    }
+    let call =
+        async |name: &str, args: serde_json::Value| object_rpc(port, "a", &token, name, args).await;
+    for kind in ["Note", "OwnedNote"] {
+        let created = call(
+            "frick_create_object",
+            json!({"type":kind,"id":"n","fields":{"body":"before"}}),
+        )
+        .await;
+        assert_eq!(created["structuredContent"]["version"], 1, "{created}");
+    }
+    for (name, kind) in [
+        ("frick_list_objects", "OwnedNote"),
+        ("frick_read_object", "OwnedNote"),
+        ("frick_update_object", "Note"),
+        ("frick_delete_object", "Note"),
+        ("frick_create_object", "Unlisted"),
+    ] {
+        let denied = call(
+            name,
+            json!({"type":kind,"id":"n","expectedVersion":1,"fields":{"body":"denied"}}),
+        )
+        .await;
+        assert_eq!(denied["isError"], true, "{denied}");
+        assert_eq!(denied["structuredContent"]["status"], 403, "{denied}");
+    }
+    let note = call("frick_read_object", json!({"type":"Note","id":"n"})).await;
+    assert_eq!(note["structuredContent"]["object"]["body"], "before");
+    let updated = call(
+        "frick_update_object",
+        json!({"type":"OwnedNote","id":"n","fields":{"body":"after"},"expectedVersion":1}),
+    )
+    .await;
+    assert_eq!(updated["structuredContent"]["version"], 2, "{updated}");
+    server.close().await;
 }

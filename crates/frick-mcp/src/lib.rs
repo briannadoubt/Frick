@@ -16,12 +16,14 @@
 pub mod cli;
 pub mod config;
 pub mod http;
+pub mod permissions;
 pub mod server;
 pub mod stdio;
 
 pub use cli::{CliError, ParsedArgs, parse as parse_args};
 pub use config::{DEFAULT_ENDPOINT, FrickMcpOptions, create_mcp_client_config, normalize_endpoint};
 pub use http::{HttpCall, HttpMethod, HttpRequest, HttpResponse, ReqwestHttpCall};
+pub use permissions::{ObjectPermission, ObjectPermissions, PERMISSIONS_ENV};
 pub use server::{DEFAULT_MCP_PROTOCOL_VERSION, FrickMcpServer};
 pub use stdio::{run_frick_mcp_stdio, run_stdio_loop};
 
@@ -43,7 +45,8 @@ pub enum CliOutcome {
 /// to stderr and returns `Err` — `main` maps that to exit code 2.
 pub async fn run_cli(argv: &[String]) -> Result<CliOutcome, CliError> {
     let parsed = cli::parse(argv)?;
-    let options = parsed.to_options();
+    let mut options = parsed.to_options();
+    options.object_permissions = ObjectPermissions::from_env().map_err(CliError)?;
     if parsed.print_config {
         let config = create_mcp_client_config(&options);
         let line = serde_json::to_string(&config).unwrap_or_else(|_| "null".into());

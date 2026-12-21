@@ -49,6 +49,7 @@ impl ParsedArgs {
             tenant_id: non_empty(self.tenant_id.as_deref()),
             user_id: non_empty(self.user_id.as_deref()),
             allow_writes: self.allow_writes(),
+            object_permissions: None,
         }
     }
 }

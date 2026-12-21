@@ -6,6 +6,9 @@
 //! tools route through the injectable [`HttpCall`] seam so dispatch is testable
 //! without a live server.
 
+mod objects;
+use objects::Operation;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -24,6 +27,8 @@ type JsonRpcId = Value;
 /// The MCP server. Holds the normalized endpoint, the resolved auth/tenant
 /// context, the write-gating flag, and the HTTP seam.
 pub struct FrickMcpServer {
+    mounted_path: Option<String>,
+    object_permissions: Option<crate::ObjectPermissions>,
     endpoint: String,
     token: Option<String>,
     tenant_id: Option<String>,
@@ -38,6 +43,8 @@ impl FrickMcpServer {
     #[must_use]
     pub fn new(options: &FrickMcpOptions, http: Arc<dyn HttpCall>) -> Self {
         Self {
+            mounted_path: None,
+            object_permissions: options.object_permissions.clone(),
             endpoint: normalize_endpoint(options.endpoint.as_deref()),
             token: non_empty(options.token.as_deref()),
             tenant_id: non_empty(options.tenant_id.as_deref()),
@@ -47,11 +54,37 @@ impl FrickMcpServer {
         }
     }
 
+    /// In-process transport. The adapter owns authentication and
+    /// receives relative paths only. Never put credentials into client config.
+    #[must_use]
+    pub fn mounted(
+        path: String,
+        allow_writes: bool,
+        object_permissions: Option<crate::ObjectPermissions>,
+        http: Arc<dyn HttpCall>,
+    ) -> Self {
+        let mut server = Self::new(&FrickMcpOptions::default(), http);
+        server.allow_writes = allow_writes;
+        server.object_permissions = object_permissions;
+        server.endpoint.clear();
+        server.mounted_path = Some(path);
+        server
+    }
+
+    fn client_config(&self) -> Value {
+        match &self.mounted_path {
+            Some(path) => json!({"transport":"http","endpoint":path,"readonly":!self.allow_writes}),
+            None => create_mcp_client_config(&self.public_options()),
+        }
+    }
+
     /// The public option view used by `frick_mcp_config` / `resources/read`.
     fn public_options(&self) -> FrickMcpOptions {
         FrickMcpOptions {
             endpoint: Some(self.endpoint.clone()),
-            token: self.token.clone(),
+            // A tool caller must never receive the bridge credential.
+            token: None,
+            object_permissions: self.object_permissions.clone(),
             tenant_id: self.tenant_id.clone(),
             user_id: self.user_id.clone(),
             allow_writes: self.allow_writes,
@@ -134,20 +167,38 @@ impl FrickMcpServer {
                     }),
                 ))
             }
+            "ping" => Some(ok(&id, json!({}))),
             "notifications/initialized" => None,
             "tools/list" => {
                 let mut tools = read_tools();
+                tools.extend(
+                    Operation::READS
+                        .into_iter()
+                        .filter_map(|op| op.tool(self.object_permissions.as_ref())),
+                );
                 if self.allow_writes {
                     tools.extend(write_tools());
+                    tools.extend(
+                        Operation::WRITES
+                            .into_iter()
+                            .filter_map(|op| op.tool(self.object_permissions.as_ref())),
+                    );
                 }
                 Some(ok(&id, json!({ "tools": tools })))
             }
+            "tools/call" if message.get("id").is_none() => None,
             "tools/call" => {
                 let Some(name) = string_arg(&params, &["name"]) else {
                     return Some(fail(&id, -32602, "tools/call requires params.name", None));
                 };
                 let arguments = as_record(params.get("arguments"));
-                Some(ok(&id, self.call_tool(&name, &arguments).await))
+                let mut result = self.call_tool(&name, &arguments).await;
+                if (self.mounted_path.is_some() || name == "frick_append_event")
+                    && result["structuredContent"]["ok"] == false
+                {
+                    result["isError"] = json!(true);
+                }
+                Some(ok(&id, result))
             }
             "resources/list" => Some(ok(&id, json!({ "resources": resources() }))),
             "resources/templates/list" => Some(ok(
@@ -192,10 +243,11 @@ impl FrickMcpServer {
 
     /// `callTool` (`server.ts:305-347`).
     async fn call_tool(&self, name: &str, args: &Value) -> Value {
+        if let Some(operation) = Operation::named(name) {
+            return operation.call(self, args).await;
+        }
         match name {
-            "frick_mcp_config" => {
-                text_result(create_mcp_client_config(&self.public_options()), false)
-            }
+            "frick_mcp_config" => text_result(self.client_config(), false),
             "frick_health" => text_result(self.fetch_runtime("/health").await, false),
             "frick_ready" => text_result(self.fetch_runtime("/ready").await, false),
             "frick_inspect_server" => {
@@ -236,14 +288,18 @@ impl FrickMcpServer {
             "frick_append_event" => {
                 if !self.allow_writes {
                     return text_result(
-                        json!({ "error": "frick_append_event requires --allow-writes" }),
+                        json!({ "error": if self.mounted_path.is_some() {
+                            "Mounted MCP is read-only"
+                        } else {
+                            "frick_append_event requires --allow-writes"
+                        } }),
                         true,
                     );
                 }
                 let stream = string_arg(args, &["stream", "name"]);
                 let key = string_arg(args, &["key"]);
                 let event_type = string_arg(args, &["eventType", "type"]);
-                let payload = args.get("payload").filter(|p| is_truthy_payload(p));
+                let payload = args.get("payload").filter(|p| p.is_object());
                 let (Some(stream), Some(key), Some(event_type), Some(payload)) =
                     (stream, key, event_type, payload)
                 else {
@@ -252,14 +308,22 @@ impl FrickMcpServer {
                         true,
                     );
                 };
-                let path = format!(
-                    "/streams/{}/{}",
-                    url_encode_component(&stream),
-                    url_encode_component(&key)
-                );
-                let body = json!({ "type": event_type, "payload": payload });
+                let request_id = match args.get("requestId") {
+                    None => uuid::Uuid::new_v4().to_string(),
+                    Some(Value::String(id)) if !id.trim().is_empty() => id.clone(),
+                    _ => {
+                        return text_result(
+                            json!({"error":"requestId must be a non-empty string"}),
+                            true,
+                        );
+                    }
+                };
+                let body = json!({
+                    "stream": stream, "key": key, "event": event_type,
+                    "payload": payload, "requestId": request_id
+                });
                 text_result(
-                    self.request_runtime(HttpMethod::Post, &path, Some(body))
+                    self.request_runtime(HttpMethod::Post, "/append", Some(body))
                         .await,
                     false,
                 )
@@ -274,13 +338,14 @@ impl FrickMcpServer {
     /// `readResource` (`server.ts:349-358`).
     async fn read_resource(&self, uri: &str) -> Value {
         match uri {
-            "frick://mcp/config" => {
-                resource_content(uri, create_mcp_client_config(&self.public_options()))
-            }
+            "frick://mcp/config" => resource_content(uri, self.client_config()),
             "frick://server/health" => resource_content(uri, self.fetch_runtime("/health").await),
             "frick://server/ready" => resource_content(uri, self.fetch_runtime("/ready").await),
-            // `schema/current` is documented as a distinct resource but reads
-            // the same server-inspection payload (`server.ts:356`).
+            // Mounted requests resolve the app schema. Preserve the legacy
+            // stdio inspection payload for clients that depend on it.
+            "frick://schema/current" if self.mounted_path.is_some() => {
+                resource_content(uri, self.fetch_runtime("/schema").await)
+            }
             "frick://inspect/server" | "frick://schema/current" => {
                 resource_content(uri, self.fetch_runtime("/_frick/inspect/server").await)
             }
@@ -371,20 +436,6 @@ fn integer_arg(args: &Value, name: &str, fallback: i64) -> i64 {
             s.parse::<i64>().unwrap_or(fallback)
         }
         _ => fallback,
-    }
-}
-
-/// JS truthiness of the `payload` arg: the TS guard is `if (!payload)`, so any
-/// present non-null, non-empty-string, non-zero, non-false value passes. In
-/// practice the schema constrains it to an object, but mirror the runtime
-/// check faithfully: reject `null`, `false`, `0`, and `""`.
-fn is_truthy_payload(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_none_or(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
     }
 }
 
@@ -507,12 +558,13 @@ fn write_tools() -> Vec<Value> {
     vec![tool(
         "frick_append_event",
         "Append Frick Stream Event",
-        "Append an event to a Frick stream. Requires --allow-writes and normal Frick authz.",
+        "Append an event to a Frick stream. Requires write access and normal Frick authorization.",
         object_schema(
             json!({
                 "stream": { "type": "string" },
                 "key": { "type": "string" },
                 "eventType": { "type": "string" },
+                "requestId": { "type": "string", "minLength": 1, "description": "Reuse for retries of the same append. Generated when omitted." },
                 "payload": { "type": "object" },
             }),
             &["stream", "key", "eventType", "payload"],
@@ -827,6 +879,25 @@ mod tests {
             .await
             .unwrap();
         assert!(write_list.to_string().contains("frick_append_event"));
+        for name in ["frick_read_object", "frick_list_objects"] {
+            assert!(read_list.to_string().contains(name));
+            assert!(write_list.to_string().contains(name));
+        }
+        for name in [
+            "frick_create_object",
+            "frick_update_object",
+            "frick_delete_object",
+        ] {
+            assert!(!read_list.to_string().contains(name));
+            assert!(write_list.to_string().contains(name));
+            let denied=read.handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":name,"arguments":{"type":"Note","id":"n","expectedVersion":1,"fields":{"body":"x"}}}
+            })).await.unwrap();
+            assert_eq!(
+                denied["result"]["structuredContent"]["error"],
+                "MCP is read-only"
+            );
+        }
     }
 
     #[tokio::test]
@@ -1001,7 +1072,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn append_event_posts_type_and_payload() {
+    async fn append_event_posts_to_standard_append_route() {
         let mock = Arc::new(MockRecordingHttp::with_response(HttpResponse {
             status: 201,
             text: "{\"ok\":true}".into(),
@@ -1025,14 +1096,17 @@ mod tests {
             .unwrap();
         let call = &mock.calls()[0];
         assert_eq!(call.method, HttpMethod::Post);
-        assert_eq!(call.url, "http://127.0.0.1:4099/streams/feed/k");
+        assert_eq!(call.url, "http://127.0.0.1:4099/append");
         assert_eq!(
             call.headers.get("content-type").unwrap(),
             "application/json"
         );
+        let body = call.body.as_ref().unwrap();
+        let id = body["requestId"].as_str().unwrap();
+        assert!(uuid::Uuid::parse_str(id).is_ok());
         assert_eq!(
-            call.body.as_ref().unwrap(),
-            &json!({ "type": "Posted", "payload": { "n": 1 } })
+            body,
+            &json!({ "stream":"feed","key":"k","event": "Posted", "payload": { "n": 1 }, "requestId":id })
         );
     }
 

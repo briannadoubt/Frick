@@ -16,6 +16,7 @@ const ALLOW_HEADERS: &[&str] = &[
     "authorization",
     "content-type",
     "if-match",
+    "mcp-protocol-version",
     "x-frick-idempotency-key",
     "x-frick-owner-id",
     "x-frick-session-token",
@@ -61,7 +62,7 @@ pub fn cors_layer(origins: &[AllowedOrigin]) -> CorsLayer {
 }
 
 /// Whether a request `Origin` header is permitted by the allowlist.
-fn origin_allowed(origins: &[AllowedOrigin], origin: &HeaderValue) -> bool {
+pub(crate) fn origin_allowed(origins: &[AllowedOrigin], origin: &HeaderValue) -> bool {
     if origins
         .iter()
         .any(|entry| matches!(entry, AllowedOrigin::Any))
