@@ -112,6 +112,12 @@ Most day-to-day work is one of these. Each links to the canonical reference.
 - **Register a push adapter.** Push transports plug into the server's push registry. See `crates/frick-server/src/push/` and [`docs/operations.md`](./operations.md) for the registration contract.
 - **Write a custom job.** Add a `jobs[]` entry to the schema. The server framework gives you a typed handler signature and durable retry semantics.
 
+## Scope board
+
+Git tracks the Scope workspace marker and an optional remote pointer. Ticket history lives on each machine. A fresh clone starts with an empty board unless you restore a backup or connect a remote.
+
+If you still have a checkout with Git-backed tickets, back up its entire `.scope/` directory outside the repo **before pulling the migration**. Include untracked events. After updating, run `scope events status` to find the local events directory. To restore into an empty board, copy the backed-up event files there, then run `scope doctor --repair` and check `scope ticket list`. If the destination already contains events, reconcile both histories before importing. Ticket numbers can change when histories overlap.
+
 ## Troubleshooting
 
 - **"Schema hash mismatch" on client connect.** The client and server are using different schema artifacts. Regenerate with `pnpm schema:generate` in development and make sure app clients pass their product schema or schema hash into the SDK constructor.
