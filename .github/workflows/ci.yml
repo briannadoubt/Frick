@@ -55,6 +55,8 @@ jobs:
 
       - name: Unit tests
         run: pnpm test
+      - name: Rehearse release tag and dispatch against a local remote
+        run: bash scripts/check-release-tag.sh
 
       - name: Generated artifacts in sync
         run: pnpm verify:generated
