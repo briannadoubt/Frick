@@ -28,7 +28,7 @@ and Node types in tooling that needs those APIs.
    git commit -am "chore(release): v0.3.0"
    git push -u origin HEAD  # open a PR against main
    ```
-4. **Auto-tag fires.** `release-autotag.yml` sees the `chore(release):` commit, reads the version, verifies the Android version is in lockstep, and pushes a single bare **`0.3.0`** tag (via `RELEASE_TAG_TOKEN`, so the publish workflows trigger).
+4. **Auto-tag fires.** `release-autotag.yml` sees the `chore(release):` commit, reads the version, verifies the Android version is in lockstep, and pushes a single bare **`0.3.0`** tag with the built-in `GITHUB_TOKEN`. The job explicitly dispatches all three publishers at the new tag, plus starter benchmarks when available.
 5. **Publish.** The `0.3.0` tag fans out to:
    - `publish-npm.yml` → npm trusted publishing (provenance), publishing any missing package versions.
    - `publish-swift.yml` publishes `packages/swift` and `packages/design-swift`
@@ -52,9 +52,23 @@ SwiftPM cannot resolve a package nested in a subdirectory — `Package.swift` mu
 
 The mirror push authenticates with an **SSH deploy key** (no expiry, no account scopes), not a PAT.
 
+## Automatic tagging
+
+The main-only job requires Contents write for tag creation and Actions write
+for [explicit dispatch](https://docs.github.com/en/actions/concepts/security/github_token).
+Manual runs default to dry run. Before release, run
+`gh workflow run release-autotag.yml --ref main -F dry_run=true`.
+This checks remote access and version alignment without creating a tag or
+starting publishers. Confirm repository rules permit tag creation separately.
+A tag pushed by a human still triggers the normal publish jobs.
+
+Existing tags are never replaced. If a dispatch fails after tag creation,
+verify the tag commit and inspect Actions for an existing run before retrying
+only the missing workflow with `gh workflow run <workflow.yml> --ref <tag>`.
+Never delete or move the tag to retry a release.
+
 ## Required one-time secrets
 
-- **`RELEASE_TAG_TOKEN`** — a PAT (classic `repo`, or fine-grained with Contents: read & write on this repo). Tags pushed by the default `GITHUB_TOKEN` do **not** trigger downstream workflows, so the auto-tagger needs this to fire the publishes.
 - **`SWIFT_MIRROR_DEPLOY_KEY`** — the **private** half of an SSH deploy key added (with **write** access) to `briannadoubt/FrickSwift` (Settings → Deploy keys). Deploy keys never expire and need no account scopes.
   ```sh
   ssh-keygen -t ed25519 -f frick_mirror -N "" -C "frick-swift-mirror"

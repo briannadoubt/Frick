@@ -6,6 +6,7 @@ name: Publish Android SDK
 # must equal the tag. To cut a release: `pnpm release:bump <version>`, commit,
 # and let release-autotag push the tag (or push it by hand).
 on:
+  workflow_dispatch:
   push:
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
