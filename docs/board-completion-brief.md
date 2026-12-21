@@ -16,7 +16,7 @@ For every ticket (whether you do it or a subagent does):
 4. **Quality gate (MANDATORY before any merge)** — run the validators for every package you touched (see §3). They must ALL pass, including the pre‑existing suites. If you cannot get fully green, **do not merge**: leave the branch, `scope comment <FR-X> "<blocker>"`, keep it `in_progress`, and report. Never merge red.
 5. Commit. The commit message body MUST end with exactly:
    `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`
-6. `scope status <FR-X> done --by claude` + `scope comment <FR-X> "<1–2 sentence summary>"`, then `git add .scope/events && git commit -m "chore(scope): <FR-X> done"`.
+6. Run `scope status <FR-X> done --by claude` and `scope comment <FR-X> "<1–2 sentence summary>" --by claude`. Scope stores ticket updates locally.
 7. **Merge to main — rebase + fast‑forward push, never check out `main` in a worktree, never force‑push:**
    ```
    git fetch origin
@@ -27,7 +27,7 @@ For every ticket (whether you do it or a subagent does):
    If the push is rejected (a sibling advanced `main`), repeat `fetch → rebase → gate → push`, up to ~6 times.
 8. Report: what shipped, the final test summary lines, and the commit SHA now on `origin/main`.
 
-**Merge‑conflict rules.** `.scope/events/*` are unique‑named append‑only files — they never conflict. The one true contention point is `CHANGELOG.md`'s `## Unreleased` section: on conflict, **keep BOTH your entry and the existing ones**, and before committing the resolution **verify no `<<<<<<<` / `=======` / `>>>>>>>` markers remain** (`grep -nE '^(<<<<<<<|=======|>>>>>>>)' CHANGELOG.md`). A stray marker has already broken `main` once — do not repeat it. For source conflicts, resolve minimally + correctly and re‑run the gate.
+**Merge‑conflict rules.** In `CHANGELOG.md`'s `## Unreleased` section, resolve conflicts as follows. **Keep both your entry and the existing ones**. Before committing the resolution, **verify no `<<<<<<<` / `=======` / `>>>>>>>` markers remain** (`grep -nE '^(<<<<<<<|=======|>>>>>>>)' CHANGELOG.md`). A stray marker has already broken `main` once — do not repeat it. For source conflicts, resolve minimally + correctly and re‑run the gate.
 
 ---
 
