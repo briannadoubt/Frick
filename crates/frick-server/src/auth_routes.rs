@@ -280,7 +280,6 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Re
         &tenant_id,
         &account.user_id,
         body.recovery_pin_verifier.as_deref(),
-        now_ms,
     )
     .await
     {
@@ -616,7 +615,6 @@ async fn email_login(State(state): State<AppState>, Json(body): Json<EmailLoginB
         &tenant_id,
         &account.user_id,
         body.recovery_pin_verifier.as_deref(),
-        now_ms,
     )
     .await
     {

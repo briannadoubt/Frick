@@ -366,6 +366,10 @@ for embedders but is not the Rust binary's configuration surface.
 - `POST /auth/email/login` verifies `{ email, password }` and returns
   `{ session, user, isNewUser: false }`. Unknown email and bad password share
   the same `401 invalid_credentials` response.
+  Both email and handle logins evaluate registration lock after password
+  verification. The third incorrect recovery PIN starts a one-second wait
+  at the PIN check. During that window even a correct PIN returns HTTP 423
+  with reason `rateLimited`.
 - `POST /auth/email/forgot-password` accepts `{ email }`, normalizes the email,
   always returns `200 { ok: true }`, and only dispatches when the address maps
   to a real account. When `email.outbound` is configured with a `resetUrl`

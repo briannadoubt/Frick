@@ -191,6 +191,11 @@ async fn status(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    static TEST_GATE_TIME: i64;
+}
+
 /// Gate a successful password authentication ("re-registration") behind the
 /// registration lock. Called by `/auth/login` and `/auth/email/login` AFTER
 /// the password verified, BEFORE any session is minted.
@@ -212,8 +217,11 @@ pub(crate) async fn check_registration_lock(
     tenant_id: &str,
     user_id: &str,
     submitted_verifier: Option<&str>,
-    now_ms: i64,
 ) -> Result<(), Response> {
+    // A slow password check must not consume the PIN backoff window.
+    let now_ms = now_ms();
+    #[cfg(test)]
+    let now_ms = TEST_GATE_TIME.try_with(|time| *time).unwrap_or(now_ms);
     let record = state
         .store
         .registration_locks()
@@ -566,47 +574,45 @@ mod tests {
             assert_eq!(body["reason"], "pinIncorrect");
             assert_eq!(body["reglock"]["retryAfterSeconds"], 0);
         }
-        // Third wrong attempt crosses the threshold: backoff starts.
-        let (status, body) = post(
-            &srv,
-            "/auth/email/login",
-            None,
-            login_body(&email, Some(WRONG_VERIFIER)),
-        )
-        .await;
+        // Drive the HTTP gate clock independently of password verification.
+        // Simulate a slow request, then check both sides of the exact deadline.
+        let gate_time = now_ms() + 5_000;
+        let attempt = |time, verifier| {
+            TEST_GATE_TIME.scope(
+                time,
+                post(
+                    &srv,
+                    "/auth/email/login",
+                    None,
+                    login_body(&email, Some(verifier)),
+                ),
+            )
+        };
+        let (status, body) = attempt(gate_time, WRONG_VERIFIER).await;
         assert_eq!(status, axum::http::StatusCode::LOCKED);
         assert_eq!(body["reason"], "pinIncorrect");
         assert_eq!(body["reglock"]["failedAttempts"], 3);
-        assert!(body["reglock"]["retryAfterSeconds"].as_i64().unwrap() >= 1);
+        assert_eq!(body["reglock"]["retryAfterSeconds"], 1);
 
-        // While locked out, even the CORRECT verifier is refused.
-        let (status, body) = post(
-            &srv,
-            "/auth/email/login",
-            None,
-            login_body(&email, Some(VERIFIER)),
-        )
-        .await;
-        assert_eq!(status, axum::http::StatusCode::LOCKED, "lockout: {body}");
+        let (status, body) = attempt(gate_time + 999, VERIFIER).await;
+        assert_eq!(status, axum::http::StatusCode::LOCKED);
         assert_eq!(body["reason"], "rateLimited");
-        assert!(body["reglock"]["retryAfterSeconds"].as_i64().unwrap() >= 1);
+        assert_eq!(body["reglock"]["retryAfterSeconds"], 1);
+        assert!(body.get("session").is_none());
 
-        // Clear the lockout window (as if it elapsed), then the correct
-        // verifier gets in and resets the counters.
-        srv.state
+        let (status, body) = attempt(gate_time + 1_000, VERIFIER).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert!(body["session"]["sessionToken"].is_string());
+        let record = srv
+            .state
             .store
             .registration_locks()
-            .register_success(DEFAULT_TENANT_ID, &user_id, now_ms())
+            .read(DEFAULT_TENANT_ID, &user_id)
             .await
+            .unwrap()
             .unwrap();
-        let (status, _) = post(
-            &srv,
-            "/auth/email/login",
-            None,
-            login_body(&email, Some(VERIFIER)),
-        )
-        .await;
-        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(record.failed_attempts, 0);
+        assert_eq!(record.locked_until_ms, 0);
         srv.close().await;
     }
 
