@@ -1303,3 +1303,47 @@ async fn projections_empty_and_not_found() {
     );
     server.close().await;
 }
+
+#[tokio::test]
+async fn mounted_mcp_respects_write_policies() {
+    let mut config = test_config();
+    config.mcp_enabled = true;
+    config.mcp_allow_writes = true;
+    let mut seams = BootSeams::production();
+    seams.policy_hooks = vec![
+        Arc::new(DenyAction {
+            action: Action::StreamAppend,
+        }),
+        Arc::new(DenyTypeWrites {
+            object_type: "Note",
+        }),
+    ];
+    let server = create_frick_server_with_seams(config, test_schema(), seams)
+        .await
+        .unwrap();
+    let mut server = TestServer::serve(Arc::clone(&server.state), server).await;
+    let token = server.login("user-ada").await;
+    let reply = server
+        .request(
+            "POST",
+            "/mcp",
+            &[("Authorization", &bearer(&token))],
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"frick_append_event","arguments":{"stream":"Chat","key":"room","eventType":"message","payload":{"text":"denied"}}}}"#,
+        )
+        .await;
+    let rpc: serde_json::Value = serde_json::from_str(&reply.body).unwrap();
+    assert_eq!(rpc["result"]["isError"], true);
+    assert_eq!(rpc["result"]["structuredContent"]["status"], 403);
+    let reply = server
+        .request(
+            "POST",
+            "/mcp",
+            &[("Authorization", &bearer(&token))],
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"frick_create_object","arguments":{"type":"Note","id":"n","fields":{"body":"denied"}}}}"#,
+        )
+        .await;
+    let rpc: serde_json::Value = serde_json::from_str(&reply.body).unwrap();
+    assert_eq!(rpc["result"]["isError"], true);
+    assert_eq!(rpc["result"]["structuredContent"]["status"], 403);
+    server.close().await;
+}

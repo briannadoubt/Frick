@@ -58,6 +58,8 @@ pub enum ServerError {
     },
     #[error("invalid stream cursor")]
     InvalidStreamCursor,
+    #[error("object not found")]
+    ObjectNotFound,
     #[error("projection not found: {projection}")]
     ProjectionNotFound { projection: String },
     /// A `/auth/<provider>/*` route was hit but no audience/client-id is
@@ -100,7 +102,8 @@ impl ServerError {
                 _ => 413,
             },
             Self::BlobValidationRejected { .. } => 415,
-            Self::ProjectionNotFound { .. }
+            Self::ObjectNotFound
+            | Self::ProjectionNotFound { .. }
             | Self::SearchIndexNotFound { .. }
             | Self::ProviderNotConfigured { .. } => 404,
             Self::AdminAuditWrite | Self::Internal => 500,
@@ -131,7 +134,8 @@ impl ServerError {
             Self::BlobValidationRejected { .. } => FrickErrorCode::BlobUnsupportedContentType,
             Self::InvalidStreamCursor => FrickErrorCode::StreamInvalidCursor,
             Self::StorageConflict { .. } | Self::EmailTaken => FrickErrorCode::StorageConflict,
-            Self::ProjectionNotFound { .. }
+            Self::ObjectNotFound
+            | Self::ProjectionNotFound { .. }
             | Self::SearchIndexNotFound { .. }
             | Self::ProviderNotConfigured { .. } => FrickErrorCode::StorageNotFound,
             Self::AdminAuditWrite | Self::Internal => FrickErrorCode::ServerInternal,

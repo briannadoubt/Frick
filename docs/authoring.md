@@ -276,3 +276,24 @@ hardening spec in `internal/`.
 ## Updating an existing scaffold
 
 `frick init` creates a new directory layout. Existing apps keep their source files. If an older scaffold has both `src/main.rs` and an independently authored `src/schema.ts`, compare the definitions before adopting the new flow. Move app-owned types into the Rust builder, regenerate, and use the generated schema in the TypeScript client. Keep published type and field IDs stable.
+
+## Connect an MCP client
+
+For direct HTTP access, set `FRICK_MCP_ENABLED=true` on the Frick server
+and connect to `/mcp` with a session bearer. Access defaults to read-only.
+Set `FRICK_MCP_ALLOW_WRITES=true` to expose object creation, updates, deletion,
+and `frick_append_event`. Both transports support [object tools](operations.md#mcp-object-tools).
+Use [`FRICK_MCP_OBJECT_PERMISSIONS`](operations.md#mcp-object-permissions)
+to grant each type a subset of `read`, `create`, `update` and `delete`.
+See [mounted MCP](operations.md#mounted-mcp-endpoint)
+for multi-app paths and authentication.
+
+When an agent needs live runtime context from the app it is building, start the
+CLI-owned MCP server:
+
+```
+frick mcp --endpoint http://127.0.0.1:4099
+```
+
+Use `frick mcp --print-config` to emit a machine-readable stdio config for
+agent harnesses. The MCP server is read-only by default.

@@ -1,8 +1,8 @@
 //! Server configuration (`apps/server/src/config.ts` + `src/limits.ts`).
 //!
 //! [`load_frick_config`] reads an environment source then layers explicit
-//! overrides on top (overrides win). Every parse helper treats both an absent
-//! variable and an empty string as unset, matching the TS helpers. Invalid
+//! overrides on top (overrides win). Most settings treat empty input as unset.
+//! An explicitly empty MCP permission policy is invalid JSON and fails closed. Invalid
 //! values raise [`FrickConfigError`] at load time — the same failure mode as
 //! the TS `FrickConfigError`.
 
@@ -360,6 +360,10 @@ impl Default for FrickLimits {
 
 /// The fully-resolved server configuration (`FrickConfig` in TS).
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent environment switches can be combined freely"
+)]
 pub struct FrickConfig {
     pub env: FrickEnv,
     pub demo_auth_enabled: bool,
@@ -384,6 +388,12 @@ pub struct FrickConfig {
     pub blob_s3_force_path_style: Option<bool>,
     pub log_level: LogLevel,
     pub inspection_enabled: bool,
+    /// Mount authenticated MCP under each app base path.
+    pub mcp_enabled: bool,
+    /// Allow MCP object changes and stream appends. Defaults to read-only.
+    pub mcp_allow_writes: bool,
+    /// None inherits the global mode. An empty map denies all object tools.
+    pub mcp_object_permissions: Option<frick_mcp::ObjectPermissions>,
     pub admin_token: Option<String>,
     pub implicit_tenant_creation: bool,
     /// Object read visibility (`FRICK_OBJECT_VISIBILITY`, FR-235). Default
@@ -1003,6 +1013,13 @@ pub fn load_frick_config(env: &dyn EnvSource) -> Result<FrickConfig> {
         blob_s3_prefix: read(env, "FRICK_BLOB_S3_PREFIX"),
         blob_s3_force_path_style: parse_boolean(env, "FRICK_BLOB_S3_FORCE_PATH_STYLE")?,
         log_level,
+        mcp_object_permissions: env
+            .get(frick_mcp::PERMISSIONS_ENV)
+            .map(|raw| frick_mcp::ObjectPermissions::parse(&raw))
+            .transpose()
+            .map_err(FrickConfigError::new)?,
+        mcp_allow_writes: parse_boolean(env, "FRICK_MCP_ALLOW_WRITES")?.unwrap_or(false),
+        mcp_enabled: parse_boolean(env, "FRICK_MCP_ENABLED")?.unwrap_or(false),
         inspection_enabled: parse_boolean(env, "FRICK_INSPECTION_ENABLED")?.unwrap_or(!production),
         admin_token,
         implicit_tenant_creation: parse_boolean(env, "FRICK_IMPLICIT_TENANT_CREATION")?
