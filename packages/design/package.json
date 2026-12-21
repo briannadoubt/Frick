@@ -11,9 +11,19 @@
   "main": "./dist-types/index.js",
   "exports": {
     ".": {
-      "types": "./dist-types/index.d.ts",
-      "import": "./dist-types/index.js",
-      "default": "./dist-types/index.js"
+      "browser": {
+        "types": "./dist-types/browser.d.ts",
+        "import": "./dist-types/browser.js",
+        "default": "./dist-types/browser.js"
+      },
+      "node": {
+        "types": "./dist-types/index.d.ts",
+        "import": "./dist-types/index.js",
+        "default": "./dist-types/index.js"
+      },
+      "types": "./dist-types/browser.d.ts",
+      "import": "./dist-types/browser.js",
+      "default": "./dist-types/browser.js"
     }
   },
   "types": "./dist-types/index.d.ts",

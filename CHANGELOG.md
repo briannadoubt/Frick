@@ -19,6 +19,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ### Fixed
 
+- Browser imports of `@fricken/protocol` and `@fricken/design` no longer pull in Node signing or filesystem dependencies. Node entry points retain those helpers.
+
 - CLI: fix blocked stdio responses from `frick mcp`. Runtime MCP configuration tools and resources now omit the bridge token.
 - MCP: fix `frick_append_event` to use the server's `/append` route and accept an optional `requestId` for retries.
 

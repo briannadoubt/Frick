@@ -4,6 +4,14 @@ This is the operator-facing checklist for cutting a Frick release. The policy (s
 
 **The whole stack ships as one version.** Every published TypeScript package, the Swift SDK, and the Android `:frick` SDK move together on a single **bare semver tag** (e.g. `0.3.0`). That one tag triggers all three publish workflows — there is no per-platform tag and no per-package desync to reason about. Think of `0.3.0` as "Frick 0.3.0," not "this-package@0.3.0."
 
+## Browser and Node packages
+
+Test packed SDKs in a clean browser project with TypeScript bundler resolution
+and a production Vite build. The protocol and design packages expose shared
+APIs to browsers, including in-memory style linting. Node resolution also
+exposes schema signing and file-based style linting. Use NodeNext resolution
+and Node types in tooling that needs those APIs.
+
 ## Flow
 
 1. **PR opened** against `main` with the change; **CI green** (`pnpm test`, `pnpm typecheck`, `pnpm verify:generated`, Swift + Android module checks, the Postgres migration-runner suite, release dry-run, smoke test).
@@ -54,7 +62,7 @@ The mirror push authenticates with an **SSH deploy key** (no expiry, no account 
   gh secret set SWIFT_MIRROR_DEPLOY_KEY < frick_mirror   # the PRIVATE key
   rm frick_mirror frick_mirror.pub
   ```
-- npm **trusted publishing** must be configured for each public package (`@fricken/protocol`, `@fricken/core`, `@fricken/design`, `@fricken/react`, `@fricken/design-web`, `@fricken/devtools`, `@fricken/agent-kit`, `@fricken/mcp`, `@fricken/server`) to trust this repo + the `publish-npm.yml` workflow. No long-lived `NPM_TOKEN`.
+- npm **trusted publishing** must be configured for each public package (`@fricken/protocol`, `@fricken/core`, `@fricken/design`, `@fricken/react`, `@fricken/design-web`, `@fricken/devtools`) to trust this repo + the `publish-npm.yml` workflow. No long-lived `NPM_TOKEN`.
 
 ## Manual tagging (if not using auto-tag)
 
