@@ -5,6 +5,7 @@ name: Publish npm Packages
 # the Swift + Android publishes. npm trusted publishing must be configured per
 # package for this exact workflow file in npm before the first release.
 on:
+  workflow_dispatch:
   push:
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'

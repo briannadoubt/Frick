@@ -76,7 +76,14 @@ describe("release hardening", () => {
     const workflows = `${ci}\n${publishAndroid}\n${publishNpm}\n${publishSwift}\n${releaseAutotag}`;
 
     expect(workflowActionUses(workflows).filter((use) => !/@[0-9a-f]{40}$/.test(use))).toEqual([]);
-    expect(publishAndroid).not.toContain("workflow_dispatch");
+    expect(releaseAutotag).not.toContain("RELEASE_TAG_TOKEN");
+    expect(releaseAutotag).toContain("actions: write");
+    expect(releaseAutotag).toContain("contents: write");
+    for (const workflow of [publishAndroid, publishNpm, publishSwift]) {
+      expect(workflow).toContain("workflow_dispatch:");
+      expect(workflow).toContain("if: ${{ startsWith(github.ref, 'refs/tags/') }}");
+      expect(workflow).toContain("git merge-base --is-ancestor HEAD origin/main");
+    }
     // Unified release: one bare semver tag triggers every publish workflow.
     expect(publishAndroid).toContain("if: ${{ startsWith(github.ref, 'refs/tags/') }}");
     expect(publishAndroid).toContain("'[0-9]+.[0-9]+.[0-9]+'");
@@ -98,7 +105,6 @@ describe("release hardening", () => {
   test("npm publishing uses trusted provenance on framework version tags", () => {
     const publishNpm = read(".github/workflows/publish-npm.yml");
 
-    expect(publishNpm).not.toContain("workflow_dispatch");
     expect(publishNpm).toContain("tags:");
     expect(publishNpm).toContain("'[0-9]+.[0-9]+.[0-9]+'");
     expect(publishNpm).toContain("id-token: write");
