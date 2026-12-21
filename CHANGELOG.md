@@ -7,6 +7,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+## 0.10.0 — 2026-12-21
+
 ### Added
 
 - Server: opt into authenticated MCP over HTTP with `FRICK_MCP_ENABLED=true`. Each app gets a read-only endpoint under its own base path. Set `FRICK_MCP_ALLOW_WRITES=true` to allow object mutations and stream appends.

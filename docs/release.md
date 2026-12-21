@@ -7,20 +7,27 @@ This is the operator-facing checklist for cutting a Frick release. The policy (s
 ## Flow
 
 1. **PR opened** against `main` with the change; **CI green** (`pnpm test`, `pnpm typecheck`, `pnpm verify:generated`, Swift + Android module checks, the Postgres migration-runner suite, release dry-run, smoke test).
-2. On a clean `main` checkout after the PR lands, **bump the whole stack** to the new version:
+2. On a clean release branch from the updated `main` after the PR lands, **bump the whole stack** to the new version:
    ```sh
    pnpm release:bump 0.3.0
    ```
    This sets every published package + the Android `frickVersion` to `0.3.0` and stitches the `CHANGELOG.md` `## Unreleased` section into a dated `## 0.3.0` header. Review the changelog entry.
-3. **Commit + push** the release:
+   Also set the root Cargo workspace package version to the same release and run
+   `cargo check --workspace` to refresh the workspace entries in `Cargo.lock`.
+3. **Commit and merge** the release through a PR. Use a squash commit with the
+   release subject so the auto-tagger runs on main.
    ```sh
    git commit -am "chore(release): v0.3.0"
-   git push origin HEAD:main
+   git push -u origin HEAD  # open a PR against main
    ```
 4. **Auto-tag fires.** `release-autotag.yml` sees the `chore(release):` commit, reads the version, verifies the Android version is in lockstep, and pushes a single bare **`0.3.0`** tag (via `RELEASE_TAG_TOKEN`, so the publish workflows trigger).
 5. **Publish.** The `0.3.0` tag fans out to:
    - `publish-npm.yml` → npm trusted publishing (provenance), publishing any missing package versions.
-   - `publish-swift.yml` → mirrors `packages/swift` to the `FrickSwift` repo and tags it `0.3.0`.
+   - `publish-swift.yml` publishes `packages/swift` and `packages/design-swift`
+     to FrickSwift and FrickDesign. The SDK deploy key covers FrickSwift.
+     If CI has no FrickDesign write credential, publish that subtree separately
+     from the release commit on main using an authorized account. The script
+     accepts an existing tag only when it matches the exact subtree commit.
    - `publish-android.yml` → GitHub Packages Maven artifact.
 
 Do **not** publish from a feature branch. You can also push the bare tag by hand instead of relying on auto-tag.

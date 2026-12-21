@@ -59,6 +59,20 @@ for entry in "${packages[@]}"; do
     git branch -D "${split_branch}" >/dev/null 2>&1 || true
     git subtree split --prefix="${prefix}" -b "${split_branch}"
 
+    # A retry may follow a partial publish or an operator publishing one
+    # subtree separately. Never move main before checking an existing tag.
+    refs="$(git ls-remote --refs "${mirror}" "refs/tags/${version}")"
+    tagged="$(awk -v ref="refs/tags/${version}" '$2 == ref {print $1}' <<<"${refs}")"
+    if [[ -n "${tagged}" ]]; then
+        expected="$(git rev-parse "${split_branch}")"
+        if [[ "${tagged}" != "${expected}" ]]; then
+            echo "Refusing to replace ${prefix} ${version}: tag points to a different commit" >&2
+            exit 1
+        fi
+        echo "==> Verified existing ${prefix} @ ${version} (${expected})"
+        continue
+    fi
+
     # Force-push: the mirror is generated output and the monorepo is the single
     # source of truth, so the subtree split overwrites mirror main outright.
     # A plain push fails with non-fast-forward whenever the synthetic split SHAs
