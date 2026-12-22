@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application") version "9.2.1"
-    id("com.android.library") version "9.2.1" apply false
     id("org.jetbrains.kotlin.plugin.serialization") version "2.3.21"
 }
 android {
@@ -21,7 +20,7 @@ android {
     }
 }
 dependencies {
-    implementation(project(":frick"))
+    implementation("dev.frick:frick-client:__VERSION__")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.3.2")

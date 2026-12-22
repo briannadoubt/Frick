@@ -21,7 +21,4 @@ ln -s "$root" .frick/sdk
   xcodebuild -scheme SharedList -destination 'generic/platform=iOS Simulator' \
     CODE_SIGNING_ALLOWED=NO -derivedDataPath "$tmp/derived" build-for-testing
 )
-(
-  cd android
-  "$root/apps/android/gradlew" assembleDebug assembleDebugAndroidTest
-)
+bash "$root/scripts/check-android-consumers.sh" "$root" "$PWD/android"

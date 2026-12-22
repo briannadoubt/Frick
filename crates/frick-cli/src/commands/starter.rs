@@ -143,7 +143,7 @@ fn android_files(settings: &Value) -> Vec<(&'static str, String)> {
         ),
         (
             "android/build.gradle.kts",
-            include_str!("../starter/build.gradle.kts").replace("__APP__", &format!("app_{name}")),
+            include_str!("../starter/build.gradle.kts").replace("__APP__", &format!("app_{name}")).replace("__VERSION__",env!("CARGO_PKG_VERSION")),
         ),
         (
             "android/src/main/AndroidManifest.xml",
@@ -164,10 +164,7 @@ fn android_files(settings: &Value) -> Vec<(&'static str, String)> {
         ),
         (
             "android/README.md",
-            format!(
-                "Run at the app root with JDK 17, Android SDK 37 and an emulator. Skip the clone if the matching SDK is already present.\n\n```sh\ncargo run\ngit clone --depth 1 --branch {} https://github.com/briannadoubt/Frick.git .frick/sdk\n.frick/sdk/apps/android/gradlew -p android assembleDebug\n```\n\nStart `python3 .frick/local.py`, then use `adb reverse tcp:{port} tcp:{port}` on the test emulator before running `.frick/sdk/apps/android/gradlew -p android :connectedDebugAndroidTest`. Only loopback allows cleartext development traffic.\n",
-                env!("CARGO_PKG_VERSION")
-            ),
+            "Use JDK 17, Android SDK 37 and Gradle 9.5.0. Set GITHUB_ACTOR and GITHUB_TOKEN with read:packages access in your environment for GitHub Packages. Never commit credentials. For local builds pass -PfrickTestRepository=/absolute/path/to/maven instead.\n\n```sh\ncargo run\ngradle -p android assembleDebug\n```\n\nStart `python3 .frick/local.py`, then forward the configured port with `adb reverse tcp:{port} tcp:{port}` and run `gradle -p android connectedDebugAndroidTest`. Only loopback allows cleartext development traffic.\n".replace("{port}", &port.to_string()),
         ),
     ]
 }
