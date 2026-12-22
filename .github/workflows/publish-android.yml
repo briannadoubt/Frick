@@ -93,7 +93,7 @@ jobs:
         # must not gate the SDK release.
         run: |
           ./gradlew \
-            :frick:testDebugUnitTest :frick:lintDebug :frick:assembleDebug \
+            :frick:testDebugUnitTest :frick:lintDebug :frick:lintUi :frick:assembleDebug \
             :frick-compose:lintDebug :frick-compose:assembleDebug \
             :design:testDebugUnitTest :design:lintDebug :design:assembleDebug \
             --no-daemon

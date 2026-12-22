@@ -7,6 +7,21 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+## 0.12.0 — 2026-12-22
+
+- Use one JavaScript dependency, `@fricken/client`. The six earlier packages
+  remain available at 0.11.x. Update imports and regenerate app bindings
+  together using the [migration guide](docs/distribution.md).
+- SwiftUI starters resolve the root package at the exact release tag. Swift
+  publication no longer needs separate Git repositories or deploy keys.
+- Android starters use `dev.frick:frick-client` from Maven. Request the
+  `dev.frick:frick-client-ui` capability for Compose and design. GitHub
+  Packages requires package read access. Local Maven testing stays available.
+- App verification and recovery probes now install the same single client
+  as generated apps. No protocol revision change is required.
+
+- The repository root now exposes both `FrickSwift` and `FrickDesign` as SwiftPM products. Existing imports and the two package source directories are unchanged.
+
 ## 0.11.0 — 2026-12-22
 
 ### Build an app

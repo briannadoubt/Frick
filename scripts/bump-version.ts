@@ -47,6 +47,7 @@ interface SwiftTarget {
 type Target = TsTarget | AndroidTarget | SwiftTarget;
 
 const TS_PACKAGE_PATHS = [
+  "packages/client",
   "packages/protocol",
   "packages/core",
   "packages/react",

@@ -1,5 +1,7 @@
 # @fricken/core
 
+For 0.12.0, import `@fricken/client` from the [single client package](../../docs/distribution.md).
+
 UI-agnostic TypeScript runtime for the Frick framework. Provides the `FrickClient` WebSocket runtime, signal-based subscriptions, local caches, offline-append queues, and sync-status diagnostics.
 
 Pair with [`@fricken/react`](../react) for React hooks, or consume directly from any TS runtime.
@@ -7,7 +9,7 @@ Pair with [`@fricken/react`](../react) for React hooks, or consume directly from
 ## Install
 
 ```sh
-pnpm add @fricken/core @fricken/protocol
+pnpm add @fricken/client
 ```
 
 ## What's in here

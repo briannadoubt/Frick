@@ -7,10 +7,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
 packages:
-  FrickDesign:
-    path: ../../packages/design-swift
-  FrickSwift:
-    path: ../../packages/swift
+  Frick:
+    path: ../..
 targets:
   FrickDemo:
     type: application
@@ -20,8 +18,8 @@ targets:
     sources:
       - FrickDemo
     dependencies:
-      - package: FrickDesign
-      - package: FrickSwift
+      - package: Frick
+        products: [FrickSwift, FrickDesign]
       - sdk: AppIntents.framework
     info:
       path: FrickDemo/Info.plist

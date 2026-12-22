@@ -1,0 +1,111 @@
+{
+  "name": "@fricken/client",
+  "version": "0.12.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./dist/core/dist/index.d.ts",
+      "import": "./dist/core/dist/index.js",
+      "default": "./dist/core/dist/index.js"
+    },
+    "./analytics": {
+      "types": "./dist/core/dist/analytics.d.ts",
+      "import": "./dist/core/dist/analytics.js",
+      "default": "./dist/core/dist/analytics.js"
+    },
+    "./telemetry": {
+      "types": "./dist/core/dist/telemetry.d.ts",
+      "import": "./dist/core/dist/telemetry.js",
+      "default": "./dist/core/dist/telemetry.js"
+    },
+    "./errors": {
+      "types": "./dist/core/dist/generated/errors.d.ts",
+      "import": "./dist/core/dist/generated/errors.js",
+      "default": "./dist/core/dist/generated/errors.js"
+    },
+    "./protocol": {
+      "browser": {
+        "types": "./dist/protocol/dist/browser.d.ts",
+        "import": "./dist/protocol/dist/browser.js",
+        "default": "./dist/protocol/dist/browser.js"
+      },
+      "node": {
+        "types": "./dist/protocol/dist/index.d.ts",
+        "import": "./dist/protocol/dist/index.js",
+        "default": "./dist/protocol/dist/index.js"
+      },
+      "types": "./dist/protocol/dist/browser.d.ts",
+      "import": "./dist/protocol/dist/browser.js",
+      "default": "./dist/protocol/dist/browser.js"
+    },
+    "./react": {
+      "types": "./dist/react/dist/index.d.ts",
+      "import": "./dist/react/dist/index.js",
+      "default": "./dist/react/dist/index.js"
+    },
+    "./tokens": {
+      "browser": {
+        "types": "./dist/design/dist-types/browser.d.ts",
+        "import": "./dist/design/dist-types/browser.js",
+        "default": "./dist/design/dist-types/browser.js"
+      },
+      "node": {
+        "types": "./dist/design/dist-types/index.d.ts",
+        "import": "./dist/design/dist-types/index.js",
+        "default": "./dist/design/dist-types/index.js"
+      },
+      "types": "./dist/design/dist-types/browser.d.ts",
+      "import": "./dist/design/dist-types/browser.js",
+      "default": "./dist/design/dist-types/browser.js"
+    },
+    "./design": {
+      "types": "./dist/design-web/dist/index.d.ts",
+      "import": "./dist/design-web/dist/index.js",
+      "default": "./dist/design-web/dist/index.js"
+    },
+    "./devtools": {
+      "types": "./dist/devtools/dist/index.d.ts",
+      "import": "./dist/devtools/dist/index.js",
+      "default": "./dist/devtools/dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.9.1",
+    "@msgpack/msgpack": "^3.1.2"
+  },
+  "peerDependencies": {
+    "mediasoup-client": "^3.7.0",
+    "react": ">=18",
+    "lucide-react": "^0.556.0",
+    "react-dom": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "mediasoup-client": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "lucide-react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "description": "Frick realtime client, React bindings, design components and DevTools",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/briannadoubt/Frick.git",
+    "directory": "packages/client"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

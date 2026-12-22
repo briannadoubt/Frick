@@ -320,7 +320,7 @@ same `ProjectionDelta` frame for all clients — no per-platform frame variants.
 Framework sharing is HTTP-based and object-record scoped. The shared wire
 types are `FrickInvitation`, `FrickGrant`, and `FrickSharingPermission`
 (`"read"` or `"write"`). TypeScript exports these shapes from
-`@fricken/protocol`; Swift exposes `FrickInvitation`, `FrickGrant`, and
+`@fricken/client/protocol`; Swift exposes `FrickInvitation`, `FrickGrant`, and
 `FrickClient.createInvitation(...)`, `acceptInvitation(token:)`,
 `listGrants(...)`, and `revokeGrant(grantId:)`. Android/Kotlin exposes the same four methods on `FrickClient`.
 
@@ -399,7 +399,7 @@ call objects/stream:
 
 | Platform | Low-level RPC | Verb helpers | Observable state |
 | --- | --- | --- | --- |
-| Web (`@fricken/core`) | `client.callCommand(command)` | `createCall` / `joinCall` / `acceptCall` / `leaveCall` / `endCall` / `setCallMediaState` (`packages/core/src/calls.ts`) | `callState(...)` |
+| Web (`@fricken/client`) | `client.callCommand(command)` | `createCall` / `joinCall` / `acceptCall` / `leaveCall` / `endCall` / `setCallMediaState` (`packages/core/src/calls.ts`) | `callState(...)` |
 | Swift | `FrickSyncSocket.callCommand(_:)` | `FrickCalls.createCall/joinCall/acceptCall/leaveCall/endCall` | `FrickCallSession` (`@Observable`: `room`, `participants`, `isActive`, `join()`/`accept()`/`leave()`/`end()`/`setMediaState(_:)`) |
 | Android/Kotlin | `FrickSyncSocket.callCommand(command)` | `FrickCallManager.create/join/accept/leave/end/setMediaState` | `FrickCallManager` call state |
 

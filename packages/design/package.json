@@ -1,6 +1,6 @@
 {
   "name": "@fricken/design",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {
@@ -32,10 +32,6 @@
     "dist",
     "README.md"
   ],
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  },
   "scripts": {
     "check": "tsx src/scripts/check.ts",
     "generate": "tsx src/scripts/generate.ts",
@@ -46,5 +42,6 @@
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "vitest": "^4.0.8"
-  }
+  },
+  "private": true
 }

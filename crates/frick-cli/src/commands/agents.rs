@@ -13,7 +13,7 @@ const FILE: &str = "AGENTS.md";
 
 fn block(typescript: bool) -> String {
     let client = if typescript {
-        "Run `pnpm install` once and `pnpm test` for the TypeScript package."
+        "Use one Frick dependency, `@fricken/client`. Import React hooks from `@fricken/client/react` and protocol types from `@fricken/client/protocol`. Run `pnpm install` once and `pnpm test` for the TypeScript package."
     } else {
         "This app has no TypeScript package."
     };
@@ -22,6 +22,7 @@ fn block(typescript: bool) -> String {
         Run `frick context` from this app to locate the schema and review the current export.\n\
         Read project purpose, environments, applied recipes and decisions under `.frick/`. Keep credentials out of these files.\n\
         Edit the Rust schema in `src/main.rs`. Preserve existing IDs. Regenerate `schema.json` and `generated/` with `frick schema generate`.\n\
+        For selected native clients use the Frick root package in Xcode and one `dev.frick:frick-client` coordinate in Gradle. Pin all Frick dependencies to the CLI version.\n\
         Check `frick verify generated` and `cargo test` from the trusted app root. {client}\n\
         Run `cargo run -- serve` locally. Check readiness at `/ready`. Obtain approval before touching deployed data.\n",
         env!("CARGO_PKG_VERSION")

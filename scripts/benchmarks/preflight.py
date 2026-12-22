@@ -31,11 +31,16 @@ def measure(binary, case):
                 deps = tomllib.loads((app / "Cargo.toml").read_text())["dependencies"]
                 if any(isinstance(v, dict) and "path" in v for v in deps.values()):
                     failures.append("checkout-dependency")
+                package = json.loads((app / "package.json").read_text())
+                clients = {k: v for k, v in package["dependencies"].items() if k.startswith("@fricken/")}
+                starter = json.loads((app / ".frick/starter.json").read_text())
+                if clients != {"@fricken/client": starter["frameworkVersion"]}:
+                    failures.append("client-install")
                 if not (app / "web").is_dir():
                     failures.append("missing-react-client")
                 if not (app / ".frick/deploy.json").is_file():
                     failures.append("missing-deployment-manifest")
-        except (OSError, ValueError, subprocess.TimeoutExpired):
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             failures.append("setup-unavailable")
         return {"case": case, "setupMs": elapsed, "toolCalls": 1, "frameworkSourceReads": 0,

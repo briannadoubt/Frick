@@ -3,6 +3,10 @@
 Android workspace for the Frick Kotlin SDK, Compose helpers, generated design
 tokens, and the thin demo app.
 
+For consuming apps see [Android installation](../../docs/distribution.md#android).
+Use `dev.frick:frick-client` once. The optional UI capability bundles the
+Compose helpers and design sources. The modules below are for development.
+
 ## Modules
 
 - `:frick` — reusable Kotlin client runtime: HTTP auth/object helpers,

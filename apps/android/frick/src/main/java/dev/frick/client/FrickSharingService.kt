@@ -43,6 +43,8 @@ data class FrickSharingLinkConfig(
      * Parse an inbound `<scheme>://<host><acceptPath>?<tokenQueryParam>=...`
      * URL, returning the token if the URL matches this config; `null` otherwise.
      */
+    // Core also ships without the UI variant which supplies KTX.
+    @android.annotation.SuppressLint("UseKtx")
     fun tokenFrom(url: String): String? {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
         if (!uri.scheme.equals(scheme, ignoreCase = true)) return null

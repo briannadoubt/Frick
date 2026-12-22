@@ -54,3 +54,7 @@ service-account*.json
 # FRICK_SCHEMA_SIGNING_KEY is set during `pnpm schema:generate`; published as a
 # release-pipeline artifact, never committed to the repo.
 packages/protocol/generated/
+
+# Root Swift package
+/.build/
+/.swiftpm/

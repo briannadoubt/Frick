@@ -3,8 +3,9 @@ options:
   deploymentTarget:
     iOS: "17.0"
 packages:
-  FrickSwift:
-    path: ../.frick/sdk/packages/swift
+  Frick:
+    url: https://github.com/briannadoubt/Frick.git
+    exactVersion: "__VERSION__"
 targets:
   SharedList:
     type: application
@@ -19,7 +20,8 @@ targets:
         CURRENT_PROJECT_VERSION: 1
         MARKETING_VERSION: 1.0
     dependencies:
-      - package: FrickSwift
+      - package: Frick
+        product: FrickSwift
     info:
       path: Info.plist
       properties:

@@ -1,17 +1,19 @@
 # @fricken/react
 
+For 0.12.0, import `@fricken/client/react` from the [single client package](../../docs/distribution.md).
+
 React provider and hooks on top of [`@fricken/core`](../core).
 
 ## Install
 
 ```sh
-pnpm add @fricken/react @fricken/core @fricken/protocol react
+pnpm add @fricken/client react
 ```
 
 ## Usage
 
 ```tsx
-import { FrickProvider, useObjects, useStream, useSyncStatus } from "@fricken/react";
+import { FrickProvider, useObjects, useStream, useSyncStatus } from "@fricken/client/react";
 
 function App() {
   return (

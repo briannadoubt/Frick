@@ -51,6 +51,10 @@ const SUSPICIOUS_PATTERNS: { pattern: RegExp; reason: string }[] = [
  * see the rationale rather than just a silenced finding.
  */
 const INTENTIONAL_EXCEPTIONS: Record<string, Record<string, string>> = {
+  "@fricken/client": {
+    "dist/protocol/dist/fixtures/product-test-schema.d.ts": "public example schema types",
+    "dist/protocol/dist/fixtures/product-test-schema.js": "public example schema",
+  },
   "@fricken/protocol": {
     "fixtures/error-envelope.json": "cross-platform conformance fixture",
     "fixtures/foundation-schema.json": "cross-platform conformance fixture",

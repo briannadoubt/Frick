@@ -72,14 +72,6 @@ fn client_checks(root: &Path, clients: &[Value], fresh: bool) -> Vec<Value> {
             checks.push(check(name, "blocked", "Run pnpm install in the app root"));
             continue;
         }
-        if matches!(name, "swiftui" | "android") && !root.join(".frick/sdk").is_dir() {
-            checks.push(check(
-                name,
-                "blocked",
-                "Install the matching SDK checkout per the client README",
-            ));
-            continue;
-        }
         match name {
             "typescript" => {
                 checks.push(run(
@@ -131,7 +123,7 @@ fn client_checks(root: &Path, clients: &[Value], fresh: bool) -> Vec<Value> {
             "android" => checks.push(run(
                 root,
                 name,
-                ".frick/sdk/apps/android/gradlew",
+                "gradle",
                 &[
                     "-p",
                     "android",
@@ -340,7 +332,7 @@ fn sync_checks(
         )
         .map_err(io)?;
     }
-    let sdk = concat!("@fricken/core@", env!("CARGO_PKG_VERSION"));
+    let sdk = concat!("@fricken/client@", env!("CARGO_PKG_VERSION"));
     let mut checks = vec![run(
         dir,
         &format!("{suite}.probeSdk"),

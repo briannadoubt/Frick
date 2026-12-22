@@ -14,9 +14,7 @@
  *   git commit -am "chore(release): v0.3.0"
  *   git push origin HEAD:main          # release-autotag pushes the `0.3.0` tag
  *
- * The single bare `0.3.0` tag fans out to publish-npm / publish-swift /
- * publish-android. There is NO mirror to clone or edit — develop in
- * packages/swift; briannadoubt/FrickSwift is generated release output.
+ * The tag triggers client and Android publication plus root Swift validation.
  */
 
 import { execFileSync } from "node:child_process";
@@ -24,8 +22,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 
-// The packages published to npm (must match publish-npm.yml's list).
+// Keep the public client and its private implementation modules in lockstep.
 const TS_PACKAGE_DIRS = [
+  "packages/client",
   "packages/protocol",
   "packages/core",
   "packages/design",
@@ -116,7 +115,7 @@ function main(): void {
       `  # review the CHANGELOG entry, then:\n` +
       `  git commit -am "chore(release): v${version}"\n` +
       `  git push origin HEAD:main      # release-autotag pushes the ${version} tag\n` +
-      `\nThe single ${version} tag publishes npm + Swift (FrickSwift mirror) + Android together.\n`,
+      `\nThe single ${version} tag publishes npm, root Swift and Android together.\n`,
   );
   process.stdout.write(`${version}\n`);
 }

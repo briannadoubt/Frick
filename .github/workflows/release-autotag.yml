@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (bare semver). Blank = @fricken/protocol's package.json version."
+        description: "Release version (bare semver). Blank = @fricken/client's package.json version."
         required: false
         default: ""
       dry_run:
@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           version="${INPUT_VERSION}"
           if [[ -z "${version}" ]]; then
-            version="$(node -p "require('./packages/protocol/package.json').version")"
+            version="$(node -p "require('./packages/client/package.json').version")"
           fi
           semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
           if ! [[ "${version}" =~ ${semver} ]]; then

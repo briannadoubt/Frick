@@ -48,7 +48,7 @@ pub fn generate_typescript_bindings_with_options(
 /// Emit bindings for consumption from a downstream application's package.
 #[must_use]
 pub fn generate_typescript_bindings_for_app(schema: &FrickSchema) -> String {
-    render_bindings(schema, "@fricken/protocol", true)
+    render_bindings(schema, "@fricken/client/protocol", true)
 }
 
 fn dto_declarations(schema: &FrickSchema) -> Vec<String> {
@@ -74,7 +74,7 @@ fn dto_declarations(schema: &FrickSchema) -> Vec<String> {
 
 fn render_bindings(schema: &FrickSchema, import_path: &str, app: bool) -> String {
     let (bindings, runtime, schema_name) = if app {
-        ("@fricken/core", "@fricken/core", "schema")
+        ("@fricken/client", "@fricken/client", "schema")
     } else {
         ("../bindings.js", "../runtime.js", "foundationSchema")
     };

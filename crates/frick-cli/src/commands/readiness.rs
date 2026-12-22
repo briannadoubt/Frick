@@ -138,11 +138,7 @@ pub(super) fn verify(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliEr
         .all(|name| lock.contains(&format!("name = \"frick-{name}\"\nversion = \"{version}\"")));
     let clients = starter["clients"].as_array().cloned().unwrap_or_default();
     let web = clients.iter().any(|v| v == "typescript" || v == "react");
-    let npm = !web
-        || ["core", "protocol", "react"].iter().all(|name| {
-            (*name == "react" && !clients.contains(&json!("react")))
-                || package["dependencies"][format!("@fricken/{name}")] == version
-        });
+    let npm = !web || package["dependencies"]["@fricken/client"] == version;
     require(
         "versions",
         report["version"] == version

@@ -5,16 +5,11 @@ function read(path: string): string {
   return readFileSync(path, "utf8");
 }
 
-const PUBLIC_NPM_PACKAGE_DIRS = [
-  "packages/protocol",
-  "packages/core",
-  "packages/design",
-  "packages/react",
-  "packages/design-web",
-  "packages/devtools",
+const PUBLIC_NPM_PACKAGE_DIRS = ["packages/client"];
+const PRIVATE_WORKSPACE_PACKAGE_DIRS = [
+  "apps/web", "packages/protocol", "packages/core", "packages/design",
+  "packages/react", "packages/design-web", "packages/devtools",
 ];
-
-const PRIVATE_WORKSPACE_PACKAGE_DIRS = ["apps/web"];
 const PUBLIC_REPOSITORY_URL = "git+https://github.com/briannadoubt/Frick.git";
 
 function workflowPackageDirs(workflow: string): string[] {
@@ -71,7 +66,7 @@ describe("release hardening", () => {
     const ci = read(".github/workflows/ci.yml");
     const publishAndroid = read(".github/workflows/publish-android.yml");
     const publishNpm = read(".github/workflows/publish-npm.yml");
-    const publishSwift = read(".github/workflows/publish-swift.yml");
+    const publishSwift = read(".github/workflows/verify-swift.yml");
     const releaseAutotag = read(".github/workflows/release-autotag.yml");
     const workflows = `${ci}\n${publishAndroid}\n${publishNpm}\n${publishSwift}\n${releaseAutotag}`;
 
@@ -91,12 +86,12 @@ describe("release hardening", () => {
     expect(publishAndroid).toContain('"${GITHUB_REF_NAME}" != "${frickVersion}"');
   });
 
-  test("Swift CI verifies both mirror tags without write credentials", () => {
-    const publishSwift = read(".github/workflows/publish-swift.yml");
+  test("Swift CI verifies the tagged root package without write credentials", () => {
+    const publishSwift = read(".github/workflows/verify-swift.yml");
     expect(publishSwift).toContain("if: ${{ startsWith(github.ref, 'refs/tags/') }}");
     expect(publishSwift).toContain("'[0-9]+.[0-9]+.[0-9]+'");
     expect(publishSwift).toContain("contents: read");
-    expect(publishSwift).toContain("--verify");
+    expect(publishSwift).toContain('check-swift-consumer.sh "$GITHUB_REF_NAME"');
     expect(publishSwift).not.toContain("--publish");
     expect(publishSwift).not.toContain("secrets.");
     expect(publishSwift).not.toContain("SWIFT_MIRROR_TOKEN");
@@ -150,6 +145,7 @@ describe("release hardening", () => {
     expect(workflowPackageDirs(publishNpm)).toEqual(PUBLIC_NPM_PACKAGE_DIRS);
     for (const packageDir of PRIVATE_WORKSPACE_PACKAGE_DIRS) {
       expect(publishNpm).not.toContain(packageDir);
+      expect(JSON.parse(read(`${packageDir}/package.json`)).private).toBe(true);
     }
   });
 

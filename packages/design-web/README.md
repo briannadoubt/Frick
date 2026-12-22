@@ -1,11 +1,13 @@
 # @fricken/design-web
 
+For 0.12.0, import `@fricken/client/design` from the [single client package](../../docs/distribution.md).
+
 React design primitives and workspace shell components for Frick web apps, built on tokens generated from [`@fricken/design`](../design).
 
 ## Install
 
 ```sh
-pnpm add @fricken/design-web react
+pnpm add @fricken/client react react-dom lucide-react@^0.556.0
 ```
 
 ## What's in here
@@ -23,7 +25,7 @@ Components are unopinionated about routing and data — they're shape-only React
 Wrap your app in `FrickDesignProvider` and switch any axis — `mode`, `density`, `brand`, `iconPack` — at runtime without a reload. The provider applies the matching `data-frick-*` attributes that select the generated token block in `tokens.css`, so every resolved color, metric, and component updates live.
 
 ```tsx
-import { FrickDesignProvider } from "@fricken/design-web";
+import { FrickDesignProvider } from "@fricken/client/design";
 
 <FrickDesignProvider mode="system" density="regular" brand="frick" iconPack="native">
   {children}
@@ -33,7 +35,7 @@ import { FrickDesignProvider } from "@fricken/design-web";
 Axes can be **controlled** (pass the prop) or **uncontrolled** (seed with `defaultMode` / `defaultDensity` / `defaultBrand` / `defaultIconPack` and switch via the setters on the context):
 
 ```tsx
-import { useDesignContext } from "@fricken/design-web";
+import { useDesignContext } from "@fricken/client/design";
 
 function ThemeToggle() {
   const { mode, setMode } = useDesignContext();
