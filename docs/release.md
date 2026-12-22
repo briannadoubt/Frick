@@ -150,3 +150,25 @@ On a Mac with Xcode, XcodeGen and the Android CI toolchain, run
 building the staged CLI. This builds the app and test targets against
 local candidate sources. Record runtime tests separately. The check does
 not contact a Swift release mirror or publish packages.
+
+## Native CLI and server assets
+
+The binary workflow checks pull requests on Apple Silicon macOS and Linux
+x86-64. For a local rehearsal from a clean checkout, run the following.
+
+```sh
+version=$(node -p "require('./packages/client/package.json').version")
+out=$(mktemp -d)
+bash scripts/package-binaries.sh "$version" "$out"
+bash scripts/check-install.sh "$version" "$out"
+```
+
+Publishing the stable GitHub release triggers the asset upload. A tag alone
+does not trigger it. The workflow checks the tag against main, verifies
+version alignment and runs a clean installation before uploading. Confirm
+both platform archives and their matching SHA-256 files are present with
+`gh release view "$version" --json assets`. For each host run
+`FRICK_INSTALL_DIR="$(mktemp -d)" bash scripts/install.sh "$version"`
+against the public release, then check both binaries from that directory.
+If a job fails, inspect the existing assets before retrying. Never replace
+a released binary in place.

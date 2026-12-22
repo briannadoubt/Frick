@@ -86,6 +86,23 @@ describe("release hardening", () => {
     expect(publishAndroid).toContain('"${GITHUB_REF_NAME}" != "${frickVersion}"');
   });
 
+  test("binary uploads are restricted to published stable releases from main", () => {
+    const workflow = read(".github/workflows/cli-binaries.yml");
+    const [checks, publish] = workflow.split("\n  publish:");
+    expect(workflowActionUses(workflow).filter((use) => !/@[0-9a-f]{40}$/.test(use))).toEqual([]);
+    expect(checks).toContain("types: [published]");
+    expect(checks).not.toContain("contents: write");
+    expect(checks).not.toContain("gh release upload");
+    expect(publish).toContain("github.event_name == 'release' && !github.event.release.prerelease");
+    expect(publish).toContain("git merge-base --is-ancestor HEAD origin/main");
+    expect(publish).toContain('refs/tags/$RELEASE_TAG^{commit}');
+    expect(publish).toContain('gh release upload "$RELEASE_TAG"');
+    expect(publish).not.toContain("--clobber");
+    for (const job of [checks, publish]) {
+      expect(job).toContain("bash scripts/check-install.sh");
+    }
+  });
+
   test("Swift CI verifies the tagged root package without write credentials", () => {
     const publishSwift = read(".github/workflows/verify-swift.yml");
     expect(publishSwift).toContain("if: ${{ startsWith(github.ref, 'refs/tags/') }}");
