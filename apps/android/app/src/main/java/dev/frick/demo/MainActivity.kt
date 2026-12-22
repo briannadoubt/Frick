@@ -38,15 +38,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import dev.frick.client.ConversationDto
 import dev.frick.client.FrickSession
 import dev.frick.client.FrickStreamEvent
 import dev.frick.client.FrickSyncSocket
-import dev.frick.client.RoomMemberDto
-import dev.frick.client.UserDto
 import dev.frick.client.compose.rememberFrickProjection
 import dev.frick.client.compose.rememberFrickStreamEvents
-import dev.frick.client.isVisibleChatMessage
 import dev.frick.design.FrickButton
 import dev.frick.design.FrickChatBubble
 import dev.frick.design.FrickComposer

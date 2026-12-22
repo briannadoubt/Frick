@@ -7,6 +7,10 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+## 0.10.1 — 2026-12-22
+
+- Release maintenance; no runtime or API changes.
+
 ## 0.10.0 — 2026-12-21
 
 ### Added

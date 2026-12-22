@@ -49,6 +49,8 @@ android {
         warningsAsErrors = true
         disable += "AndroidGradlePluginVersion"
         disable += "NewerVersionAvailable"
+        // Report code and API problems without treating new dependency releases as build failures.
+        disable += "GradleDependency"
     }
 
     packaging {
@@ -76,6 +78,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     // WorkManager — schedules the background sync drain so a closed app
     // can flush its pending appends when the OS decides conditions are
     // right (network available, charging not required).

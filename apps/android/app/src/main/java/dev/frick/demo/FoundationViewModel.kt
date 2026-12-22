@@ -5,17 +5,15 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import dev.frick.client.ConversationDto
 import dev.frick.client.FrickClient
+import dev.frick.client.KtorFrickTransport
 import dev.frick.client.FrickInboundEvent
 import dev.frick.client.FrickSession
 import dev.frick.client.FrickSessionManager
 import dev.frick.client.FrickStreamEvent
 import dev.frick.client.FrickSyncSocket
 import dev.frick.client.FrickSyncStatus
-import dev.frick.client.RoomMemberDto
 import dev.frick.client.SQLiteFrickStorage
-import dev.frick.client.UserDto
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -119,6 +117,8 @@ internal data class FoundationUiState(
 internal class FoundationViewModel(application: Application) : AndroidViewModel(application) {
     private val storage = SQLiteFrickStorage(application)
     private val frick = FrickClient(baseUrl = DemoBaseUrl, storage = storage)
+    private val chatTransport = KtorFrickTransport(DemoBaseUrl, sessionTokenProvider = { storage.loadSession()?.sessionToken })
+    private val chat = DemoChatClient(frick, chatTransport, storage)
     // Observable auth-state holder (FR-151) riding the client's encrypted
     // session persistence. Seeds its session from `frick.currentSession`, so a
     // session restored from the SQLite store is reflected immediately on a warm
@@ -320,7 +320,7 @@ internal class FoundationViewModel(application: Application) : AndroidViewModel(
                     )
                     _uiState.update { state -> state.copy(status = "Sent (ws)") }
                 } else {
-                    frick.sendMessage(conversationId = convoId, body = body)
+                    chat.sendMessage(conversationId = convoId, body = body)
                     _uiState.update { state -> state.copy(status = "Sent (http)") }
                 }
             } catch (error: Exception) {
@@ -341,7 +341,7 @@ internal class FoundationViewModel(application: Application) : AndroidViewModel(
         _uiState.update { it.copy(isCreatingThread = true, threadError = null, status = "Creating thread") }
         viewModelScope.launch {
             try {
-                val created = frick.createConversation(
+                val created = chat.createConversation(
                     title = if (state.newThreadKind == NewThreadKind.Group) title else null,
                     kind = state.newThreadKind.wireKind,
                     participantUserIds = state.newThreadParticipantIds,
@@ -466,17 +466,17 @@ internal class FoundationViewModel(application: Application) : AndroidViewModel(
     }
 
     private suspend fun reloadMessages() {
-        val active = _uiState.value.session ?: return
+        if (_uiState.value.session == null) return
         _uiState.update { state -> state.copy(status = "Loading") }
         try {
-            val users = frick.fetchUsers()
-            val conversations = frick.fetchConversations()
-            val roomMembers = frick.fetchRoomMembers()
+            val users = chat.fetchUsers()
+            val conversations = chat.fetchConversations()
+            val roomMembers = chat.fetchRoomMembers()
             val selectedConversationId = resolvedConversationId(
                 currentConversationId = _uiState.value.selectedConversationId,
                 conversations = conversations,
             )
-            val messages = frick.fetchMessages(conversationId = selectedConversationId, readUserId = active.userId)
+            val messages = chat.fetchMessages(conversationId = selectedConversationId)
             _uiState.update { state ->
                 state.copy(
                     users = users, conversations = conversations, roomMembers = roomMembers,
@@ -492,8 +492,8 @@ internal class FoundationViewModel(application: Application) : AndroidViewModel(
     // and then exposes subscribe/append/upsert plus an `events` flow. Live
     // stream events arrive as `FrickInboundEvent.Delta` carrying named-field
     // maps decoded from the wire's PackedStreamEvent tuples via the generated
-    // FRICK_* descriptor tables. SSE streamMessages() is still used for the
-    // initial cold-start (history backfill), but live updates flow over WS.
+    // FRICK_* descriptor tables. The demo HTTP adapter loads history and
+    // refreshes it as a fallback; live updates also flow over WS.
     private fun connectSocket() {
         val session = _uiState.value.session ?: return
         if (socket != null) return
@@ -563,7 +563,7 @@ internal class FoundationViewModel(application: Application) : AndroidViewModel(
     /**
      * Called by the chat composable's `rememberFrickStreamEvents`
      * wrapper. Merges the wrapper's accumulated live tail into the
-     * cold-start history that [startMessageStream] loaded over SSE.
+     * cold-start history that [startMessageStream] loaded over HTTP.
      * The wrapper already de-dupes by `eventId` and sorts by `sequence`;
      * we re-do the merge here to combine across the two sources.
      */
@@ -636,9 +636,9 @@ internal class FoundationViewModel(application: Application) : AndroidViewModel(
         streamJob = viewModelScope.launch {
             _uiState.update { state -> state.copy(status = "Connecting") }
             try {
-                val users = frick.fetchUsers()
-                val conversations = frick.fetchConversations()
-                val roomMembers = frick.fetchRoomMembers()
+                val users = chat.fetchUsers()
+                val conversations = chat.fetchConversations()
+                val roomMembers = chat.fetchRoomMembers()
                 val selectedConversationId = resolvedConversationId(
                     currentConversationId = _uiState.value.selectedConversationId,
                     conversations = conversations,
@@ -646,8 +646,12 @@ internal class FoundationViewModel(application: Application) : AndroidViewModel(
                 _uiState.update { state ->
                     state.copy(users = users, conversations = conversations, roomMembers = roomMembers, selectedConversationId = selectedConversationId)
                 }
-                frick.streamMessages(conversationId = selectedConversationId, readUserId = connectedSession.userId).collect { nextMessages ->
-                    _uiState.update { state -> state.copy(messages = nextMessages, status = "Live") }
+                chat.streamMessages(conversationId = selectedConversationId).collect { nextMessages ->
+                    _uiState.update { state ->
+                        val combined = (nextMessages + state.messages.filter { it.streamId == selectedConversationId })
+                            .distinctBy { it.eventId }.sortedBy { it.sequence }
+                        state.copy(messages = combined, status = "Live")
+                    }
                     advanceReceiptOverSocket(selectedConversationId, connectedSession.userId, nextMessages)
                 }
             } catch (error: CancellationException) {
@@ -684,7 +688,7 @@ internal class FoundationViewModel(application: Application) : AndroidViewModel(
                     ),
                 )
             } catch (_: Exception) {
-                // best-effort — FrickClient.streamMessages already issues an HTTP receipt
+                // Read receipts are best-effort.
             }
         }
     }
@@ -692,6 +696,7 @@ internal class FoundationViewModel(application: Application) : AndroidViewModel(
     override fun onCleared() {
         streamJob?.cancel()
         closeSocket()
+        chatTransport.close()
         super.onCleared()
     }
 }
