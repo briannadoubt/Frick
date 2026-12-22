@@ -7,6 +7,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+## 0.13.0 — 2026-12-22
+
 - Preview schema changes and apply reviewed additive exports with regenerated TypeScript, Swift and Kotlin bindings. Changes that require data transformations are refused. See [schema evolution](docs/schema-evolution.md).
 - CLI and project MCP errors now include shared recovery categories and safe locations for malformed schema files.
 - Inspect local SQLite record metadata and subscription evidence from the CLI or read-only project MCP. Trace local conditional mutation conflicts, denials and worker failures with a shared UUID.
