@@ -7,6 +7,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+- The repository root now exposes both `FrickSwift` and `FrickDesign` as SwiftPM products. Existing imports and the two package source directories are unchanged.
+
 ## 0.11.0 — 2026-12-22
 
 ### Build an app
