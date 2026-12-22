@@ -7,6 +7,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+## 0.12.0 — 2026-12-22
+
 - Use one JavaScript dependency, `@fricken/client`. The six earlier packages
   remain available at 0.11.x. Update imports and regenerate app bindings
   together using the [migration guide](docs/distribution.md).
