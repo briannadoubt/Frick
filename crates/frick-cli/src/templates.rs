@@ -54,8 +54,7 @@ pub fn render_package_json(vars: &TemplateVariables) -> String {
             "test": "cargo run --quiet && vitest run --root . --dir tests"
         },
         "dependencies": {
-            "@fricken/core": env!("CARGO_PKG_VERSION"),
-            "@fricken/protocol": env!("CARGO_PKG_VERSION")
+            "@fricken/client": env!("CARGO_PKG_VERSION")
         },
         "devDependencies": {
             "@types/node": "^24.10.0",
@@ -65,7 +64,6 @@ pub fn render_package_json(vars: &TemplateVariables) -> String {
         }
     });
     if vars.react {
-        body["dependencies"]["@fricken/react"] = json!(env!("CARGO_PKG_VERSION"));
         for name in ["react", "react-dom"] {
             body["dependencies"][name] = json!("^19.2.0");
         }
@@ -160,7 +158,7 @@ pub fn render_smoke_test_ts(vars: &TemplateVariables) -> String {
     let app_name = json_string(&vars.app_name);
     format!(
         "import {{ describe, expect, it }} from \"vitest\";\n\
-import {{ validateSchema }} from \"@fricken/protocol\";\n\
+import {{ validateSchema }} from \"@fricken/client/protocol\";\n\
 import {{ schema }} from \"../src/schema.js\";\n\
 \n\
 describe(\"smoke\", () => {{\n\

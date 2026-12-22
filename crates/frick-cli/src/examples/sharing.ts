@@ -1,5 +1,5 @@
-import type { FrickClient } from "@fricken/core";
-import type { AcceptInvitationRequest, AcceptInvitationResponse } from "@fricken/protocol";
+import type { FrickClient } from "@fricken/client";
+import type { AcceptInvitationRequest, AcceptInvitationResponse } from "@fricken/client/protocol";
 
 // The app serves /share on the same origin as its authenticated client.
 export async function redeem(client: FrickClient, token: string): Promise<AcceptInvitationResponse> {

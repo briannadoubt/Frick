@@ -1161,9 +1161,11 @@ async fn init_creates_file_tree() {
     );
     let package: Value =
         serde_json::from_slice(&std::fs::read(app_dir.join("package.json")).unwrap()).unwrap();
-    for name in ["@fricken/core", "@fricken/protocol"] {
-        assert_eq!(package["dependencies"][name], env!("CARGO_PKG_VERSION"));
-    }
+    assert_eq!(
+        package["dependencies"]["@fricken/client"],
+        env!("CARGO_PKG_VERSION")
+    );
+    assert_eq!(package["dependencies"].as_object().unwrap().len(), 1);
     let files = [
         "package.json",
         "tsconfig.json",
@@ -1202,7 +1204,7 @@ async fn init_creates_file_tree() {
     // smoke.test.ts validates the schema instead of booting a server.
     let smoke = std::fs::read_to_string(app_dir.join("tests/smoke.test.ts")).unwrap();
     assert!(smoke.contains("validateSchema"));
-    assert!(smoke.contains("@fricken/protocol"));
+    assert!(smoke.contains("@fricken/client/protocol"));
     assert!(smoke.contains("schema.schemaId"));
     assert!(!smoke.contains("createFrickServer"));
     assert!(!smoke.contains("/health"));
@@ -1714,7 +1716,7 @@ async fn react_starter_has_matching_dependencies_and_browser_check() {
     let package: Value =
         serde_json::from_slice(&std::fs::read(app.join("package.json")).unwrap()).unwrap();
     assert_eq!(
-        package["dependencies"]["@fricken/react"],
+        package["dependencies"]["@fricken/client"],
         env!("CARGO_PKG_VERSION")
     );
     assert!(

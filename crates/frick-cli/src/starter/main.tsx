@@ -1,8 +1,8 @@
 import { PrivateNotes } from "./shared";
 import { useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { FrickProvider, useFrick, useObjects, useSyncStatus } from "@fricken/react";
-import type { FrickSession } from "@fricken/core";
+import { FrickProvider, useFrick, useObjects, useSyncStatus } from "@fricken/client/react";
+import type { FrickSession } from "@fricken/client";
 import { bindFrickSchema, schema, type ItemDto } from "../generated/typescript/bindings";
 import "./style.css";
 

@@ -5,13 +5,10 @@ cd "$(dirname "$0")/.."
 examples="$PWD/crates/frick-cli/src/examples"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-pnpm exec tsc -b packages/protocol packages/core
-mkdir -p "$scratch/node_modules/@fricken"
-for package in protocol core; do
-  ln -s "$PWD/packages/$package" "$scratch/node_modules/@fricken/$package"
-done
+pnpm pack:client "$scratch"
 cp "$examples"/*.ts "$scratch/"
 echo '{"type":"module"}' > "$scratch/package.json"
+(cd "$scratch" && npm install --no-audit --no-fund --ignore-scripts ./fricken-client-*.tgz @types/node@24)
 pnpm exec tsc --noEmit --strict --module NodeNext --target ES2022 "$scratch"/*.ts
 swift build --package-path packages/swift --target FrickSwift
 bin=$(swift build --package-path packages/swift --show-bin-path)

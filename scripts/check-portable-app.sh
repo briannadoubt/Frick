@@ -7,8 +7,8 @@ unset CARGO_TARGET_DIR FRICK_SCHEMA_PATH
 frick init inventory --version 2.3.4 --agents all > init.json
 version=$(jq -er '.frameworkVersion' init.json)
 cd inventory
-test "$(jq -r '.dependencies["@fricken/core"]' package.json)" = "$version"
-test "$(jq -r '.dependencies["@fricken/protocol"]' package.json)" = "$version"
+test "$(jq -r '.dependencies["@fricken/client"]' package.json)" = "$version"
+test "$(jq '[.dependencies | keys[] | select(startswith("@fricken/"))] | length' package.json)" = 1
 test "$(jq -r .version package.json)" = 2.3.4
 cargo metadata --format-version 1 | jq -e --arg v "$version" '
   [.packages[] | select(.name | startswith("frick-"))] |

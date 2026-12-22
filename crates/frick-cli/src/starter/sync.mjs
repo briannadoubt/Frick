@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { FrickClient, FrickObjectConflictError } from "@fricken/core";
+import { FrickClient, FrickObjectConflictError } from "@fricken/client";
 
 const [url, phase, id] = process.argv.slice(2);
 assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);

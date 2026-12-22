@@ -340,7 +340,7 @@ fn sync_checks(
         )
         .map_err(io)?;
     }
-    let sdk = concat!("@fricken/core@", env!("CARGO_PKG_VERSION"));
+    let sdk = concat!("@fricken/client@", env!("CARGO_PKG_VERSION"));
     let mut checks = vec![run(
         dir,
         &format!("{suite}.probeSdk"),

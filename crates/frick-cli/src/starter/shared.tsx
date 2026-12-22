@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useObjects } from "@fricken/react";
-import type { FrickSession } from "@fricken/core";
+import { useObjects } from "@fricken/client/react";
+import type { FrickSession } from "@fricken/client";
 import { schema, type SharedDocDto } from "../generated/typescript/bindings";
 
 type Grant = { id: string; recordId: string; granteeUserId: string; permission: "read" | "write" };

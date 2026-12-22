@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tarfile
+from candidate_registry import candidate_registry
 import select
 import tempfile
 import tomllib
@@ -15,7 +15,7 @@ VERSION = sys.argv[2]
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("FRICK_")}
 ENV["PATH"] = str(ROOT / "target/debug") + os.pathsep + ENV["PATH"]
 ENV["CARGO_TARGET_DIR"] = str(ROOT / "target")
-PACKAGES = ("protocol", "core", "react", "design", "design-web", "devtools")
+
 
 
 def run(cwd, *args):
@@ -35,38 +35,19 @@ require(f'val frickVersion = "{VERSION}"' in (ROOT / "apps/android/frick/build.g
         "Android version mismatch")
 require(f"## {VERSION} — " in (ROOT / "CHANGELOG.md").read_text(), "Missing changelog entry")
 
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory() as tmp, candidate_registry(ROOT, tmp, ENV):
     parent = Path(tmp)
     run(parent, "frick", "init", "consumer", "--clients", "react", "--no-install",
         "--crates-dir", str(ROOT / "crates"))
     app = parent / "consumer"
     manifest = app / "package.json"
     package = json.loads(manifest.read_text())
-    require(all(v == VERSION for k, v in package["dependencies"].items() if k.startswith("@fricken/")),
-            "Starter version mismatch")
-    overrides = {}
-    for name in PACKAGES:
-        dest = parent / name
-        dest.mkdir()
-        run(ROOT / "packages" / name, "pnpm", "pack", "--pack-destination", str(dest))
-        archive, = dest.glob("*.tgz")
-        with tarfile.open(archive) as tar:
-            packed = json.load(tar.extractfile("package/package.json"))
-        require(packed["version"] == VERSION and packed["name"] == "@fricken/" + name,
-                "Packed identity mismatch")
-        for field in ("dependencies", "optionalDependencies"):
-            for key, spec in packed.get(field, {}).items():
-                if key.startswith("@fricken/"):
-                    require(spec == VERSION, "Packed dependency mismatch")
-        overrides[packed["name"]] = "file:" + str(archive)
-    package["dependencies"].update(overrides)
-    package["pnpm"] = {"overrides": overrides}
-    manifest.write_text(json.dumps(package))
+    require({k: v for k, v in package["dependencies"].items() if k.startswith("@fricken/")}
+            == {"@fricken/client": VERSION}, "Expected one exact Frick dependency")
     run(app, "pnpm", "install", "--prefer-offline")
-    for name in PACKAGES:
-        installed = app / "node_modules/@fricken" / name / "package.json"
-        require(installed.resolve().is_relative_to(app.resolve()) and
-                json.loads(installed.read_text())["version"] == VERSION, "Unexpected package source")
+    installed = app / "node_modules/@fricken/client/package.json"
+    require(installed.resolve().is_relative_to(app.resolve()) and
+            json.loads(installed.read_text())["version"] == VERSION, "Unexpected package source")
     run(app, "pnpm", "build")
     run(app, "pnpm", "test")
     run(app, "cargo", "test", "--locked")
@@ -84,4 +65,4 @@ with tempfile.TemporaryDirectory() as tmp:
             server.stdin.close()
             server.wait(timeout=30)
         require(server.returncode == 0, "Server shutdown failed")
-    print("Verified isolated consumer with six candidate tarballs and local Rust path dependencies.")
+    print("Verified isolated consumer with one candidate tarball and local Rust path dependencies.")
