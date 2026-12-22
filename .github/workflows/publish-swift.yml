@@ -1,21 +1,5 @@
-name: Publish Swift Package
+name: Verify Swift packages
 
-# Runs on the unified bare semver tag (e.g. `0.3.0`) — the whole stack ships one
-# version, so the same tag also fires the npm + Android publishes. Mirrors
-# packages/swift (with history) to the standalone briannadoubt/FrickSwift repo so
-# it can be consumed as a remote SwiftPM dependency. SwiftPM can't resolve a
-# package nested in a subdirectory, so the mirror repo's root IS the package.
-# The monorepo stays the single source of truth; the mirror is publish-only
-# OUTPUT — never develop in or clone it; edit packages/swift here.
-#
-# One-time setup: add an SSH **deploy key** with write access on
-# briannadoubt/FrickSwift, and store its PRIVATE key as the repo secret
-# `SWIFT_MIRROR_DEPLOY_KEY`. Deploy keys never expire and need no account
-# scopes (unlike a PAT). Without it the publish step cannot push to the mirror.
-#
-# To cut a release: `pnpm release:bump <version>`, land the `chore(release):`
-# commit, and let release-autotag push the bare tag. The mirror is tagged with
-# that same bare version.
 on:
   workflow_dispatch:
   push:
@@ -32,7 +16,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Mirror packages/swift to FrickSwift
+    name: Build and verify both Swift tags
     if: ${{ startsWith(github.ref, 'refs/tags/') }}
     runs-on: macos-latest
     timeout-minutes: 30
@@ -40,9 +24,6 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # actions/checkout@v6.0.3
         with:
           fetch-depth: 0
-          # Don't persist the built-in GITHUB_TOKEN as a github.com credential
-          # header — the mirror push authenticates with the SSH deploy key set
-          # up below, not the HTTPS token.
           persist-credentials: false
 
       - name: Verify Swift release tag
@@ -71,28 +52,9 @@ jobs:
           cd packages/swift
           swift build
 
-      - name: Set up mirror deploy key
-        shell: bash
-        env:
-          DEPLOY_KEY: ${{ secrets.SWIFT_MIRROR_DEPLOY_KEY }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${DEPLOY_KEY}" ]]; then
-            echo "SWIFT_MIRROR_DEPLOY_KEY is not set. Add an SSH deploy key with" >&2
-            echo "write access on briannadoubt/FrickSwift and store its PRIVATE" >&2
-            echo "key as the SWIFT_MIRROR_DEPLOY_KEY repo secret." >&2
-            exit 1
-          fi
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "${DEPLOY_KEY}" > ~/.ssh/frick_mirror
-          chmod 600 ~/.ssh/frick_mirror
-          ssh-keyscan -t rsa,ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          echo "GIT_SSH_COMMAND=ssh -i $HOME/.ssh/frick_mirror -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" >> "$GITHUB_ENV"
+          swift build --package-path ../design-swift
 
-      - name: Publish mirror
-        shell: bash
+      - name: Verify maintainer-published Swift tags
         env:
-          FRICK_SWIFT_MIRROR: git@github.com:briannadoubt/FrickSwift.git
-        run: |
-          set -euo pipefail
-          scripts/publish-swift.sh "${GITHUB_REF_NAME}"
+          FRICK_SWIFT_WAIT_ATTEMPTS: "30"
+        run: scripts/publish-swift.sh "${{ github.ref_name }}" --verify

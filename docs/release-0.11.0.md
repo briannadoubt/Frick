@@ -39,9 +39,8 @@ rollback image with that protection for a live rollout.
 ## Release handoff
 
 The local version bump, package build, publication dry run, locked Cargo
-metadata, 429 web tests and typecheck passed. Before publishing, arrange
-FrickDesign write access or publish its matching subtree from the merged
-release commit per the runbook. The SDK deploy key covers FrickSwift only.
+metadata, 429 web tests and typecheck passed. Use the [maintainer command](release.md#publish-both-swift-products)
+to publish both Swift packages from the release tag. CI verifies the tags.
 Local testing satisfies the 0.11.0 deployment rehearsal requirement.
 FR-378 stays in the backlog for optional, no-cost managed staging. The
 release makes no claim of verified provider failover or autoscaling.

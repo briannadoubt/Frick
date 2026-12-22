@@ -75,11 +75,8 @@ are discarded at exit. Use the same Docker context for the
 4. **Auto-tag fires.** `release-autotag.yml` sees the `chore(release):` commit, reads the version, verifies the Android version is in lockstep, and pushes a single bare **`0.3.0`** tag with the built-in `GITHUB_TOKEN`. The job explicitly dispatches all three publishers at the new tag, plus starter benchmarks when available.
 5. **Publish.** The `0.3.0` tag fans out to:
    - `publish-npm.yml` → npm trusted publishing (provenance), publishing any missing package versions.
-   - `publish-swift.yml` publishes `packages/swift` and `packages/design-swift`
-     to FrickSwift and FrickDesign. The SDK deploy key covers FrickSwift.
-     If CI has no FrickDesign write credential, publish that subtree separately
-     from the release commit on main using an authorized account. The script
-     accepts an existing tag only when it matches the exact subtree commit.
+   - `publish-swift.yml` builds both Swift packages and checks their public
+     tags. Run the maintainer command below as soon as the main tag exists.
    - `publish-android.yml` → GitHub Packages Maven artifact.
 
 Do **not** publish from a feature branch. You can also push the bare tag by hand instead of relying on auto-tag.
@@ -94,7 +91,28 @@ SwiftPM cannot resolve a package nested in a subdirectory — `Package.swift` mu
 
 **Develop in `packages/swift` / `packages/design-swift`. Never clone or edit the FrickSwift mirror** — it is generated, publish-only output with no source of truth.
 
-The mirror push authenticates with an **SSH deploy key** (no expiry, no account scopes), not a PAT.
+### Publish both Swift products
+
+Use a clean, full checkout with your existing GitHub login and write access
+to both output repositories. Run from the Frick repository root.
+
+```sh
+VERSION=0.11.0
+git fetch --no-tags origin main "refs/tags/$VERSION:refs/tags/$VERSION"
+scripts/publish-swift.sh "$VERSION" --publish
+```
+
+The command requires the remote release tag to point at current main.
+It derives both packages from the tagged commit, checks both tags before
+writing, and pushes each branch and tag atomically without force. A partial
+run can be repeated. Conflicting tags or divergent branches require investigation.
+The default mode only verifies. Run `bash scripts/check-swift-release.sh`
+to rehearse locally with disposable repositories.
+
+CI reads public tags without mirror credentials. It waits up to five minutes
+per package for publication. For later publication, retry verification with
+`gh workflow run publish-swift.yml --ref "$VERSION"`. No mirror deploy keys
+are required. Keep credentials out of repository URLs.
 
 ## Automatic tagging
 
@@ -111,15 +129,8 @@ verify the tag commit and inspect Actions for an existing run before retrying
 only the missing workflow with `gh workflow run <workflow.yml> --ref <tag>`.
 Never delete or move the tag to retry a release.
 
-## Required one-time secrets
+## Registry setup
 
-- **`SWIFT_MIRROR_DEPLOY_KEY`** — the **private** half of an SSH deploy key added (with **write** access) to `briannadoubt/FrickSwift` (Settings → Deploy keys). Deploy keys never expire and need no account scopes.
-  ```sh
-  ssh-keygen -t ed25519 -f frick_mirror -N "" -C "frick-swift-mirror"
-  # add frick_mirror.pub as a write-enabled deploy key on briannadoubt/FrickSwift
-  gh secret set SWIFT_MIRROR_DEPLOY_KEY < frick_mirror   # the PRIVATE key
-  rm frick_mirror frick_mirror.pub
-  ```
 - npm **trusted publishing** must be configured for each public package (`@fricken/protocol`, `@fricken/core`, `@fricken/design`, `@fricken/react`, `@fricken/design-web`, `@fricken/devtools`) to trust this repo + the `publish-npm.yml` workflow. No long-lived `NPM_TOKEN`.
 
 ## Manual tagging (if not using auto-tag)
