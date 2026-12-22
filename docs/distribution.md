@@ -59,3 +59,9 @@ It has no dependency on the old Frick packages. React bindings and DevTools
 expect React. Web design additionally expects React DOM and lucide-react.
 The SFU adapter can use mediasoup-client. These peers are optional for
 runtime-only apps. This rehearsal does not register a new npm package.
+
+Run `bash scripts/check-client.sh` for clean Node and browser consumers,
+strict type checks, React provider identity and runtime bundle exclusions.
+Run `swift test` at the root and `bash scripts/check-swift-consumer.sh`
+to test both Swift products from one disposable Git dependency. The Swift
+fixture uses committed sources and the checkout's root manifest.
