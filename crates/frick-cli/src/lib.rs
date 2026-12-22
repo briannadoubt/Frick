@@ -203,6 +203,12 @@ async fn dispatch(
     stderr: &mut dyn std::io::Write,
     standalone: bool,
 ) -> i32 {
+    if matches!(argv, [flag] if flag == "--version" || flag == "-V") {
+        return match writeln!(stdout, "frick {}", env!("CARGO_PKG_VERSION")) {
+            Ok(()) => EXIT_OK,
+            Err(_) => 1,
+        };
+    }
     let parsed = parse_args(argv);
     let mut out = Output {
         mode: resolve_output_mode(&parsed),

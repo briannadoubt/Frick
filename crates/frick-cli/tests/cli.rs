@@ -1800,3 +1800,17 @@ async fn multi_client_starter_produces_one_app_and_distinct_android_bindings() {
             .contains("package dev.frick.starter.generated")
     );
 }
+
+#[tokio::test]
+async fn version_flags_are_standalone() {
+    for flag in ["--version", "-V"] {
+        let result = run_cli(&[flag]).await;
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(
+            result.stdout,
+            concat!("frick ", env!("CARGO_PKG_VERSION"), "\n")
+        );
+        assert!(result.stderr.is_empty());
+    }
+    assert_ne!(run_cli(&["help", "--version"]).await.exit_code, 0);
+}

@@ -7,6 +7,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+- Check the installed CLI or standalone server with `frick --version` or `frick-server --version`. Both accept `-V` outside a project.
+
 ## 0.12.0 — 2026-12-22
 
 - Use one JavaScript dependency, `@fricken/client`. The six earlier packages
