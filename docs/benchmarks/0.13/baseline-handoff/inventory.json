@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-529",
+  "scenario": "inventory",
+  "mode": "baseline-handoff",
+  "elapsedSeconds": 130,
+  "passed": true,
+  "tests": ["pnpm build", "pnpm test (2)", "frick verify generated", "cargo test (1)", "CHECK_HANDOFF=1 pnpm test:browser (Chromium): inherited product saved threshold 2 then off with identical title, entries and balances 1/3. New product flagged A alone across owner, editor and fresh session. Threshold 1 cleared warning. Concurrent withdrawal 200/409 and outsider/revocation checks passed."],
+  "interventions": ["Reran browser test after concurrent build regenerated bindings and Vite reloaded during login."],
+  "customInfrastructure": [],
+  "assumptions": ["One threshold per product across sites, strictly below, zero disables. Leader sets it in shared settings. Legacy titles upgrade on save."],
+  "blockers": []
+}

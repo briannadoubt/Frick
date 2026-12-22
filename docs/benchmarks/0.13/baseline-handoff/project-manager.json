@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-530",
+  "scenario": "project-manager",
+  "mode": "baseline-handoff",
+  "elapsedSeconds": 86,
+  "passed": true,
+  "tests": ["pnpm exec tsc --noEmit", "pnpm test:browser against frick dev with two accounts, assignment, completion, reorder, optional milestone totals, removal, fresh login, raw document comparison and revoked read 404"],
+  "interventions": [],
+  "customInfrastructure": [],
+  "assumptions": ["One optional named milestone per task, editors trusted as in the handoff app", "Legacy data created through existing UI without milestone fields and verified over the object API"],
+  "blockers": []
+}

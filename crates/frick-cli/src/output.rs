@@ -84,7 +84,7 @@ impl Output<'_> {
                 }
                 "init.prerequisites" => recovery["fixes"] = details["fixes"].clone(),
                 "migrate.snapshot" => {
-                    recovery["location"] = serde_json::json!({"field":details["field"]})
+                    recovery["location"] = serde_json::json!({"field":details["field"]});
                 }
                 _ => {}
             }
