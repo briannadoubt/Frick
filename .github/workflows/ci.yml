@@ -58,7 +58,9 @@ jobs:
       - name: Check isolated JavaScript consumers
         run: bash scripts/check-client.sh
       - name: Rehearse release tag and dispatch against a local remote
-        run: bash scripts/check-release-tag.sh
+        run: |
+          bash scripts/check-release-tag.sh
+          bash scripts/check-publish-binaries.sh
 
       - name: Generated artifacts in sync
         run: pnpm verify:generated

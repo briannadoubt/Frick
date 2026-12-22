@@ -25,7 +25,7 @@ git -c user.name='github-actions[bot]' \
     tag -a "$VERSION" "$head" -m "Release $VERSION"
 git push origin "refs/tags/$VERSION"
 failed=0
-workflows=(publish-npm.yml verify-swift.yml publish-android.yml)
+workflows=(publish-npm.yml verify-swift.yml publish-android.yml cli-binaries.yml)
 if [[ -f .github/workflows/agent-benchmarks.yml ]]; then
   workflows+=(agent-benchmarks.yml)
 fi

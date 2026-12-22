@@ -153,8 +153,8 @@ not contact a Swift release mirror or publish packages.
 
 ## Native CLI and server assets
 
-The binary workflow checks pull requests on Apple Silicon macOS and Linux
-x86-64. For a local rehearsal from a clean checkout, run the following.
+The binary workflow tests x86-64 and ARM64 on macOS, Linux and Windows.
+For a local rehearsal from a clean checkout, run the following.
 
 ```sh
 version=$(node -p "require('./packages/client/package.json').version")
@@ -163,12 +163,23 @@ bash scripts/package-binaries.sh "$version" "$out"
 bash scripts/check-install.sh "$version" "$out"
 ```
 
-Publishing the stable GitHub release triggers the asset upload. A tag alone
-does not trigger it. The workflow checks the tag against main, verifies
-version alignment and runs a clean installation before uploading. Confirm
-both platform archives and their matching SHA-256 files are present with
-`gh release view "$version" --json assets`. For each host run
-`FRICK_INSTALL_DIR="$(mktemp -d)" bash scripts/install.sh "$version"`
-against the public release, then check both binaries from that directory.
-If a job fails, inspect the existing assets before retrying. Never replace
-a released binary in place.
+On Windows use PowerShell 7 from the checkout root.
+
+```powershell
+$version = (Get-Content -Raw packages/client/package.json | ConvertFrom-Json).version
+$out = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+./scripts/package-binaries.ps1 $version $out
+./scripts/check-install.ps1 $version $out
+```
+
+A manual stable tag push triggers the binary workflow. Automatic tagging
+explicitly dispatches it at the tag. A branch dispatch only tests the
+builds. The release job verifies ancestry on main and the version, then
+checks all six archives and their checksums before creating a GitHub
+Release. Rehearse the publication checks offline with
+`bash scripts/check-publish-binaries.sh`.
+
+Confirm the twelve assets with `gh release view "$version" --json assets`.
+Follow the [installation guide](authoring.md#prebuilt-tools) from clean
+environments on each host. If a job fails, check existing assets and any
+draft release before retrying. Never replace a released binary in place.

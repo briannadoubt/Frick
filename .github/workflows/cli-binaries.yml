@@ -7,46 +7,59 @@ on:
       - 'Cargo.*'
       - 'rust-toolchain.toml'
       - 'packages/client/package.json'
-      - 'scripts/package-binaries.sh'
-      - 'scripts/install.sh'
-      - 'scripts/check-install.sh'
+      - 'scripts/publish-binaries.sh'
+      - 'scripts/package-binaries.*'
+      - 'scripts/install.*'
+      - 'scripts/check-install.*'
       - '.github/workflows/cli-binaries.yml'
-  release:
-    types: [published]
+  push:
+    tags: ['*.*.*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   check:
-    if: github.event_name == 'pull_request'
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
-      - name: Build and install a pinned bundle
+      - name: Package and install Unix tools
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
           version=$(node -p "require('./packages/client/package.json').version")
           bash scripts/package-binaries.sh "$version" "$RUNNER_TEMP/dist"
           bash scripts/check-install.sh "$version" "$RUNNER_TEMP/dist"
+      - name: Package and install Windows tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw packages/client/package.json | ConvertFrom-Json).version
+          ./scripts/package-binaries.ps1 $version "$env:RUNNER_TEMP/dist"
+          ./scripts/check-install.ps1 $version "$env:RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: tools-${{ matrix.runner }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 2
+
   publish:
-    if: github.event_name == 'release' && !github.event.release.prerelease
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, macos-15]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -54,23 +67,18 @@ jobs:
           fetch-depth: 0
       - name: Verify stable release on main
         shell: bash
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" == "$(node -p "require('./packages/client/package.json').version")" ]]
-          [[ "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]]
+          [[ "$GITHUB_REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" == "$(node -p "require('./packages/client/package.json').version")" ]]
           git merge-base --is-ancestor HEAD origin/main
-          [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$GITHUB_SHA" ]]
-      - name: Build and install a pinned bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=$(node -p "require('./packages/client/package.json').version")
-          bash scripts/package-binaries.sh "$version" "$RUNNER_TEMP/dist"
-          bash scripts/check-install.sh "$version" "$RUNNER_TEMP/dist"
-      - name: Attach verified binaries to the published release
+          [[ "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" == "$GITHUB_SHA" ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: tools-*
+          path: dist
+          merge-multiple: true
+      - name: Verify all six pairs and create the release once
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP"/dist/*.tar.gz "$RUNNER_TEMP"/dist/*.sha256
+        run: bash scripts/publish-binaries.sh "$GITHUB_REF_NAME" dist

@@ -10,9 +10,13 @@ The CLI defaults to the matching Git release tag for Rust and exact versions for
 
 For a stable release with binary assets, use its exact tag and matching installer.
 The first planned release is 0.13.0. Version 0.12.0 requires the source build below.
-The initial targets are Apple Silicon macOS and x86-64 Linux with glibc
-(Ubuntu 24.04 build host). Installing these tools needs Bash, curl, tar and
-sha256sum or shasum. Building a generated Rust app still needs Cargo.
+The release workflow targets macOS, glibc Linux (Ubuntu 24.04 build
+host) and Windows, each on x86-64 and ARM64. Check the release for
+the matching archive and SHA-256 file before installing.
+
+### macOS and Linux
+
+Use Bash, curl, tar and either sha256sum or shasum.
 
 ```sh
 version=0.13.0
@@ -31,6 +35,36 @@ then checks both executable versions before switching the bin symlink. This
 detects corruption and relies on GitHub for the authenticity of both files.
 Rerun with a different published version to upgrade or switch back.
 Older bundles remain available in the installation directory.
+
+### Windows
+
+Use PowerShell 7 on a native x64 or ARM64 machine. Download and review
+the pinned script before running it.
+
+```powershell
+$version = '0.13.0'
+Invoke-WebRequest "https://raw.githubusercontent.com/briannadoubt/Frick/$version/scripts/install.ps1" -OutFile install.ps1
+$tools = ./install.ps1 $version
+$env:Path = "$tools;$env:Path"
+frick --version
+frick-server --version
+```
+
+The script verifies the ZIP checksum and both executable versions and
+returns the directory under `$env:LOCALAPPDATA\Frick`. Set
+`FRICK_INSTALL_DIR` to use another absolute location. Select a different
+version by rerunning the commands with its tag. PATH changes last for
+the current session. Use native .exe tools for Windows starter preflight,
+including python3.exe and pnpm.exe.
+
+### Starter toolchain
+
+The prebuilt tools remove the framework compilation step. The generated
+app still defines its schema in Rust. During development the supervisor
+runs `cargo run` to export that schema and regenerate typed clients.
+Keep Cargo, Python 3 and frick-server on PATH. React also needs Node and
+pnpm. A Cargo-free starter would need an alternative schema authoring
+and generation path with the same validation and SDK outputs.
 
 ## Source build
 

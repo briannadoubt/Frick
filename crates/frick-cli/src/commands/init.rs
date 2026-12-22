@@ -320,6 +320,8 @@ fn available(name: &str) -> bool {
         if !dir.is_absolute() {
             return false;
         }
+        #[cfg(windows)]
+        let name = format!("{name}.exe");
         let Ok(meta) = dir.join(name).metadata() else {
             return false;
         };

@@ -58,8 +58,9 @@ sites sharing the same scope.
   completion, sharing and revocation. Swift used a temporary local Git tag.
   CLI examples compiled in TypeScript, Swift and Kotlin.
 - The macOS arm64 release archive passed installation, checksum and version
-  checks. Native Linux x86-64 validation and the published asset checks
-  remain open in FR-493 and FR-495.
+  checks. The expanded workflow targets six platforms. Intel macOS,
+  Linux and Windows native verification and public asset checks remain
+  open. The PowerShell rehearsal used macOS fixtures.
 - The React fixture skipped SwiftUI and Android. Separate generated
   consumers built for iOS Simulator testing and Android with and without
   Compose, using the local Swift package and local Maven artifacts.
@@ -99,7 +100,7 @@ exercises. Use a dedicated local Docker context for each.
 
 Run the [release checklist](release.md) on the reviewed candidate. Require
 green native CI, verify the dry run of automatic tagging on GitHub and
-review the benchmark caveats. After publication, check both installer
+review the benchmark caveats. After publication, check all six installer
 archives and default dependency resolution from a clean consumer on each
 platform. Managed staging, external paging, multi-host recovery and physical
 mobile devices were outside this rehearsal.
