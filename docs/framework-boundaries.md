@@ -2,6 +2,8 @@
 
 Status: Contract baseline audit.
 
+See the [0.12.0 distribution plan](distribution.md) for the proposed public entry points.
+
 ## Public Framework Packages
 
 - `@fricken/protocol`: canonical schema types, codecs, frame types, generated artifact helpers, schema compatibility helpers, shared error envelopes, capability metadata, and protocol fixtures.
