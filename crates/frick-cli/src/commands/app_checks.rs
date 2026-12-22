@@ -72,7 +72,7 @@ fn client_checks(root: &Path, clients: &[Value], fresh: bool) -> Vec<Value> {
             checks.push(check(name, "blocked", "Run pnpm install in the app root"));
             continue;
         }
-        if matches!(name, "swiftui" | "android") && !root.join(".frick/sdk").is_dir() {
+        if name == "android" && !root.join(".frick/sdk").is_dir() {
             checks.push(check(
                 name,
                 "blocked",

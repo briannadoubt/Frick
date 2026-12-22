@@ -13,6 +13,11 @@ ln -s "$root" .frick/sdk
 (
   cd ios
   xcodegen generate
+  grep -q 'https://github.com/briannadoubt/Frick.git' SharedList.xcodeproj/project.pbxproj
+  grep -q 'kind = exactVersion' SharedList.xcodeproj/project.pbxproj
+  # Only the disposable fixture substitutes a local root before publication.
+  sed -i.bak -e 's|url: https://github.com/briannadoubt/Frick.git|path: ../.frick/sdk|' -e '/exactVersion:/d' project.yml
+  xcodegen generate
   xcodebuild -scheme SharedList -destination 'generic/platform=iOS Simulator' \
     CODE_SIGNING_ALLOWED=NO -derivedDataPath "$tmp/derived" build-for-testing
 )

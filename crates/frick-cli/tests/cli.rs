@@ -1756,11 +1756,16 @@ async fn swiftui_starter_wires_app_schema_and_port() {
         let text = std::fs::read_to_string(app.join(file)).unwrap();
         assert!(text.contains("127.0.0.1:45700"));
     }
-    assert!(
-        std::fs::read_to_string(app.join("ios/project.yml"))
-            .unwrap()
-            .contains("../generated/swift")
+    let project = std::fs::read_to_string(app.join("ios/project.yml")).unwrap();
+    assert!(project.contains("../generated/swift"));
+    assert_eq!(
+        project
+            .matches("https://github.com/briannadoubt/Frick.git")
+            .count(),
+        1
     );
+    assert!(project.contains(&format!("exactVersion: \"{}\"", env!("CARGO_PKG_VERSION"))));
+    assert!(project.contains("product: FrickSwift"));
 }
 
 #[tokio::test]

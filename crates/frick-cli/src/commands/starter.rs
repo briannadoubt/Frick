@@ -115,10 +115,10 @@ pub(super) fn files(settings: &Value) -> Vec<(&'static str, String)> {
             settings["schemaId"].as_str().unwrap_or_default(),
         );
         files.extend([
-            ("ios/project.yml",include_str!("../starter/ios.yml").replace("__APP__",&name)),
+            ("ios/project.yml",include_str!("../starter/ios.yml").replace("__APP__",&name).replace("__VERSION__", env!("CARGO_PKG_VERSION"))),
             ("ios/Sources/SharedList.swift",include_str!("../starter/SharedList.swift").replace("__PORT__",&settings["port"].to_string())),
             ("ios/UITests/SharedListTests.swift",include_str!("../starter/SharedListTests.swift").replace("__PORT__",&settings["port"].to_string())),
-            ("ios/README.md",format!("Run these commands at the app root for a simulator build.\n\n```sh\ncargo run\ngit clone --depth 1 --branch {} https://github.com/briannadoubt/Frick.git .frick/sdk\nxcodegen generate --spec ios/project.yml\nopen ios/SharedList.xcodeproj\n```\n\nRun `python3 .frick/local.py` and use one of the local accounts. The simulator uses the configured loopback port. Use an authenticated HTTPS endpoint for device builds.\n",env!("CARGO_PKG_VERSION"))),
+            ("ios/README.md","Run these commands at the app root for a simulator build.\n\n```sh\ncargo run\nxcodegen generate --spec ios/project.yml\nopen ios/SharedList.xcodeproj\n```\n\nRun `python3 .frick/local.py` and use one of the local accounts. The simulator uses the configured loopback port. Use an authenticated HTTPS endpoint for device builds.\n".into()),
         ]);
     }
     if selected(settings, "android") {

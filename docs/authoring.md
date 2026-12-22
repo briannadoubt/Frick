@@ -38,7 +38,7 @@ Run `frick init inventory --clients swiftui`. Follow `ios/README.md` in the app 
 
 ## Android shared list
 
-Run `frick init inventory --clients android`. Follow `android/README.md` for the Android SDK 37 and JDK 17 Gradle build. Use `adb reverse tcp:4099 tcp:4099` to forward the emulator loopback port, substituting your configured port. With the local backend running, the instrumentation test creates an account, signs out, logs in again and waits for a typed item over the sync socket. Android app DTOs use a separate package to avoid collisions with SDK types. SwiftUI and Android use the same tagged checkout under `.frick/sdk`.
+Run `frick init inventory --clients android`. Follow `android/README.md` for the Android SDK 37 and JDK 17 Gradle build. Use `adb reverse tcp:4099 tcp:4099` to forward the emulator loopback port, substituting your configured port. With the local backend running, the instrumentation test creates an account, signs out, logs in again and waits for a typed item over the sync socket. Android app DTOs use a separate package to avoid collisions with SDK types. SwiftUI resolves the root Frick package at the CLI version directly through Xcode.
 
 ## Orient an agent
 
@@ -67,7 +67,7 @@ Edit the Rust builder in `src/main.rs`. Run `frick schema generate` (or `cargo r
 
 Use `frick verify sync` to run two authenticated SDK sessions against a disposable server. A separate reader observes a new Item and a fresh session verifies persistence after server restart on SQLite and PostgreSQL. This starter check requires Node 24+, npm access to the matching `@fricken/core`, Python 3, Docker and `frick-server`. It uses temporary directories and loopback ports. An app without the starter Item shape must provide its own equivalent probes before relying on these results.
 
-Run `frick verify app` after generation and dependency installation. It compares outputs, runs locked Cargo tests and builds selected clients. The web suite runs TypeScript, Vitest under `tests/` and a React production build when selected. SwiftUI requires a local SDK, XcodeGen and Xcode. Android requires the SDK checkout, JDK and Android toolchain. `frick verify --all` also boots a disposable runtime with the exported schema and verifies account access and two-client sync on both storage backends. These commands execute trusted app code.
+Run `frick verify app` after generation and dependency installation. It compares outputs, runs locked Cargo tests and builds selected clients. The web suite runs TypeScript, Vitest under `tests/` and a React production build when selected. SwiftUI requires XcodeGen and Xcode. Android requires the SDK checkout, JDK and Android toolchain. `frick verify --all` also boots a disposable runtime with the exported schema and verifies account access and two-client sync on both storage backends. These commands execute trusted app code.
 
 Each check is `passed`, `failed`, `blocked` or `skipped`. Only unselected clients are skipped. A failed or blocked required check exits 1 with the report under `error.details.checks`. Successful reports use `checks`.
 
