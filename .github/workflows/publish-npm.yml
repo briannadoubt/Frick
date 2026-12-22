@@ -1,4 +1,4 @@
-name: Publish npm Packages
+name: Publish npm client
 
 # Runs on the unified bare semver tag (e.g. `0.3.0`) after the release commit
 # lands on main. The whole stack ships one version, so the same tag also fires
@@ -98,17 +98,13 @@ jobs:
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
 
-          const packageDirs = [
-            "packages/protocol",
-            "packages/core",
-            "packages/design",
-            "packages/react",
-            "packages/design-web",
-            "packages/devtools",
-          ];
+          const packageDirs = ["packages/client"];
 
           for (const dir of packageDirs) {
             const manifest = JSON.parse(readFileSync(`${dir}/package.json`, "utf8"));
+            if (manifest.name !== "@fricken/client" || manifest.version !== process.env.GITHUB_REF_NAME) {
+              throw new Error("Client identity must match the release tag");
+            }
             const expectedRepository = {
               type: "git",
               url: process.env.EXPECTED_REPOSITORY_URL,
@@ -140,14 +136,8 @@ jobs:
         run: |
           set -euo pipefail
           package_dirs=(
-            packages/protocol
-            packages/core
-            packages/design
-            packages/react
-            packages/design-web
-            packages/devtools
+            packages/client
           )
-
           for package_dir in "${package_dirs[@]}"; do
             name="$(node -p "JSON.parse(require('fs').readFileSync('${package_dir}/package.json', 'utf8')).name")"
             version="$(node -p "JSON.parse(require('fs').readFileSync('${package_dir}/package.json', 'utf8')).version")"

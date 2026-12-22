@@ -3,7 +3,7 @@ set -euo pipefail
 [[ "${GITHUB_REF}" == refs/heads/main ]] || { echo "Release check failed on line $LINENO" >&2; exit 1; }
 [[ "${DRY_RUN}" == true || "${DRY_RUN}" == false ]] || { echo "Release check failed on line $LINENO" >&2; exit 1; }
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] || { echo "Release check failed on line $LINENO" >&2; exit 1; }
-[[ "$VERSION" == "$(node -p "require('./packages/protocol/package.json').version")" ]] || { echo "Release check failed on line $LINENO" >&2; exit 1; }
+[[ "$VERSION" == "$(node -p "require('./packages/client/package.json').version")" ]] || { echo "Release check failed on line $LINENO" >&2; exit 1; }
 git check-ref-format "refs/tags/$VERSION"
 head=$(git rev-parse HEAD)
 [[ "$head" == "$GITHUB_SHA" ]] || { echo "Release check failed on line $LINENO" >&2; exit 1; }

@@ -1,7 +1,8 @@
 // Assemble an isolated candidate from the public entry points of built modules.
 // Do not publish or modify any of the existing workspace packages.
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,6 @@ const specs = Object.entries(modules).map(([dir, subpath]) => ({
 const core = specs[0].pkg;
 const manifest = {
   name, version: core.version, type: "module", license: core.license,
-  private: true, // Local rehearsal only until the publishing workflow is migrated.
   exports: {}, dependencies: {}, peerDependencies: {}, peerDependenciesMeta: {},
 };
 const destination = resolve(process.argv[2] ?? "dist");
@@ -59,7 +59,7 @@ function copy(dir, path) {
 function entry(dir, value) {
   if (typeof value === "string") {
     copy(dir, value);
-    return "./" + posix.join(dir, value);
+    return "./dist/" + posix.join(dir, value);
   }
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, entry(dir, child)]));
 }
@@ -82,10 +82,21 @@ try {
   for (const peer of Object.keys(manifest.peerDependencies)) {
     manifest.peerDependenciesMeta[peer] = { optional: true };
   }
-  writeFileSync(join(stage, "package.json"), JSON.stringify(manifest, null, 2));
-  mkdirSync(destination, { recursive: true });
-  execFileSync("npm", ["pack", "--ignore-scripts", "--silent", "--pack-destination", destination],
-    { cwd: stage, stdio: "inherit" });
+  const client = join(root, "client");
+  const declared = JSON.parse(readFileSync(join(client, "package.json"), "utf8"));
+  for (const [key, value] of Object.entries(manifest)) {
+    assert.deepEqual(declared[key], value, `Client ${key} differs from internal modules`);
+  }
+  assert(specs.every(({ pkg }) => pkg.private), "Client implementation modules must be private");
+  const dist = join(client, "dist");
+  rmSync(dist, { recursive: true, force: true });
+  cpSync(stage, dist, { recursive: true });
+  if (process.argv[2] !== "--build-only") {
+    mkdirSync(destination, { recursive: true });
+    execFileSync("pnpm", ["pack", "--pack-destination", destination], {
+      cwd: client, env: { ...process.env, NPM_CONFIG_IGNORE_SCRIPTS: "true" }, stdio: "inherit",
+    });
+  }
 } finally {
   rmSync(stage, { recursive: true, force: true });
 }

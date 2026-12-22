@@ -19,9 +19,9 @@ git init -q --bare remote
 git init -q -b main app
 cd app
 git remote add origin "$tmp/remote"
-mkdir -p packages/protocol .github/workflows
+mkdir -p packages/client .github/workflows
 touch .github/workflows/agent-benchmarks.yml
-echo '{"version":"1.2.3"}' >packages/protocol/package.json
+echo '{"version":"1.2.3"}' >packages/client/package.json
 git add .
 git -c user.name=test -c user.email=test@example.org commit -qm base
 git push -q origin main
@@ -42,7 +42,7 @@ bash "$script"
 for name in publish-npm verify-swift publish-android agent-benchmarks; do
   grep -Fxq "workflow run $name.yml --ref $VERSION" "$CALLS"
 done
-echo '{"version":"1.2.4"}' >packages/protocol/package.json
+echo '{"version":"1.2.4"}' >packages/client/package.json
 git -c user.name=test -c user.email=test@example.org commit -qam next
 GITHUB_SHA=$(git rev-parse HEAD)
 export VERSION=1.2.4

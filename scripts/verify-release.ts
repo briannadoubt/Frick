@@ -30,6 +30,8 @@ const STEPS: Step[] = [
   { name: "test", command: "pnpm", args: ["test"] },
   { name: "typecheck", command: "pnpm", args: ["typecheck"] },
   { name: "verify:generated", command: "pnpm", args: ["verify:generated"] },
+  { name: "release:dry-run", command: "pnpm", args: ["release:dry-run"] },
+  { name: "client", command: "bash", args: ["scripts/check-client.sh"] },
   { name: "swift:test", command: "pnpm", args: ["swift:test"], mobile: true },
   { name: "android:build", command: "pnpm", args: ["android:build"], mobile: true },
 ];

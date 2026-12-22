@@ -25,10 +25,6 @@
     "src/generated/tokens.css",
     "README.md"
   ],
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  },
   "dependencies": {
     "lucide-react": "^0.556.0"
   },
@@ -43,5 +39,6 @@
     "react-dom": "^19.2.0",
     "typescript": "^5.9.3",
     "vitest": "^4.0.8"
-  }
+  },
+  "private": true
 }

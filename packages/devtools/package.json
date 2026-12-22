@@ -21,10 +21,6 @@
     "dist",
     "README.md"
   ],
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  },
   "dependencies": {
     "@fricken/core": "workspace:*",
     "@fricken/protocol": "workspace:*",
@@ -37,5 +33,6 @@
     "@types/react": "^19.2.7",
     "react": "^19.2.0",
     "typescript": "^5.9.3"
-  }
+  },
+  "private": true
 }

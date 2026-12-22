@@ -5,16 +5,11 @@ function read(path: string): string {
   return readFileSync(path, "utf8");
 }
 
-const PUBLIC_NPM_PACKAGE_DIRS = [
-  "packages/protocol",
-  "packages/core",
-  "packages/design",
-  "packages/react",
-  "packages/design-web",
-  "packages/devtools",
+const PUBLIC_NPM_PACKAGE_DIRS = ["packages/client"];
+const PRIVATE_WORKSPACE_PACKAGE_DIRS = [
+  "apps/web", "packages/protocol", "packages/core", "packages/design",
+  "packages/react", "packages/design-web", "packages/devtools",
 ];
-
-const PRIVATE_WORKSPACE_PACKAGE_DIRS = ["apps/web"];
 const PUBLIC_REPOSITORY_URL = "git+https://github.com/briannadoubt/Frick.git";
 
 function workflowPackageDirs(workflow: string): string[] {
@@ -150,6 +145,7 @@ describe("release hardening", () => {
     expect(workflowPackageDirs(publishNpm)).toEqual(PUBLIC_NPM_PACKAGE_DIRS);
     for (const packageDir of PRIVATE_WORKSPACE_PACKAGE_DIRS) {
       expect(publishNpm).not.toContain(packageDir);
+      expect(JSON.parse(read(`${packageDir}/package.json`)).private).toBe(true);
     }
   });
 

@@ -36,7 +36,7 @@ const ui = process.argv[2] === "ui";
 const result = await build({ build: { write: false, rollupOptions: { input: ui ? "ui.ts" : "runtime.ts" } } });
 const chunks = result.output.filter(file => file.type === "chunk");
 const modules = chunks.flatMap(chunk => Object.keys(chunk.modules));
-assert(modules.some(id => id.includes("/client/core/")));
+assert(modules.some(id => id.includes("/client/dist/core/")));
 assert(!modules.some(id => id.includes("browser-external") || id.endsWith("/signing.js")));
 for (const part of ["/react/", "/devtools/", "/design-web/"]) {
   assert.equal(modules.some(id => id.includes(part)), ui, part);
