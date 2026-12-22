@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 plugins {
     id("com.android.library")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     `maven-publish`
 }
@@ -18,6 +19,10 @@ android {
     defaultConfig {
         minSdk = 26
     }
+
+    // The default AAR stays headless. The opt-in variant compiles the same
+    // runtime with the canonical Compose helpers and design sources.
+    buildTypes.create("ui") { initWith(buildTypes.getByName("release")) }
 
     publishing {
         // Publish the `release` variant as a Maven AAR. AGP wires up the
@@ -50,7 +55,30 @@ android {
     }
 }
 
+androidComponents.onVariants(androidComponents.selector().withBuildType("ui")) { variant ->
+    val kotlin = checkNotNull(variant.sources.kotlin)
+    kotlin.addStaticSourceDirectory("../frick-compose/src/main/java")
+    kotlin.addStaticSourceDirectory("../design/src/main/java")
+}
+
 dependencies {
+    // The compiler plugin also runs on the headless build. Keep its prerequisite off the published runtime classpath.
+    compileOnly(platform("androidx.compose:compose-bom:2026.05.00"))
+    compileOnly("androidx.compose.runtime:runtime")
+    add("uiApi", platform("androidx.compose:compose-bom:2026.05.00"))
+    add("uiApi", "androidx.activity:activity-compose:1.13.1")
+    add("uiApi", "androidx.compose.foundation:foundation")
+    add("uiApi", "androidx.compose.material:material-icons-core")
+    add("uiApi", "androidx.compose.material3:material3")
+    add("uiApi", "androidx.compose.material3.adaptive:adaptive")
+    add("uiApi", "androidx.compose.material3.adaptive:adaptive-layout")
+    add("uiApi", "androidx.compose.material3.adaptive:adaptive-navigation")
+    add("uiApi", "androidx.compose.material3:material3-adaptive-navigation-suite")
+    add("uiApi", "androidx.compose.runtime:runtime")
+    add("uiApi", "androidx.compose.ui:ui")
+    add("uiApi", "androidx.compose.ui:ui-text")
+    add("uiApi", "androidx.compose.ui:ui-tooling-preview")
+
     val ktorVersion = "3.4.3"
     val robolectricVersion = "4.16.1"
     val serializationVersion = "1.11.0"
@@ -102,7 +130,27 @@ publishing {
             version = frickVersion
 
             afterEvaluate {
-                from(components["release"])
+                val component = components["release"] as AdhocComponentWithVariants
+                for ((scope, usage) in listOf("compile" to Usage.JAVA_API, "runtime" to Usage.JAVA_RUNTIME)) {
+                    val ui = configurations.create("frickUi${scope.replaceFirstChar { it.uppercase() }}") {
+                        isCanBeResolved = false
+                        isCanBeConsumed = true
+                        extendsFrom(configurations.getByName("uiApi"), configurations.getByName("api"))
+                        if (scope == "runtime") extendsFrom(configurations.getByName("implementation"))
+                        attributes {
+                            attribute(Usage.USAGE_ATTRIBUTE, objects.named(usage))
+                            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+                            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named("aar"))
+                        }
+                        outgoing.capability("dev.frick:frick-client-ui:$frickVersion")
+                        outgoing.artifact(tasks.named("bundleUiAar")) { classifier = "ui" }
+                    }
+                    component.addVariantsFromConfiguration(ui) {
+                        mapToMavenScope(scope)
+                        mapToOptional()
+                    }
+                }
+                from(component)
             }
 
             pom {
@@ -131,6 +179,12 @@ publishing {
     }
 
     repositories {
+        providers.gradleProperty("frickTestRepository").orNull?.let { path ->
+            maven {
+                name = "Candidate"
+                url = file(path).toURI()
+            }
+        }
         maven {
             name = "GitHubPackages"
             val repoSlug = System.getenv("GITHUB_REPOSITORY") ?: "briannadoubt/Frick"
