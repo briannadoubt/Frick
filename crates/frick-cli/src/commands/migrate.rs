@@ -1,4 +1,4 @@
-//! `frick migrate status|up|preview` (ported from `apps/cli/src/commands/migrate.ts`).
+//! `frick migrate status|up|preview|apply` (ported from `apps/cli/src/commands/migrate.ts`).
 //!
 //! DEVIATION: the TS opens a raw `node:sqlite` handle; the Rust CLI opens the
 //! same SQLite database through [`frick_store::SqlDriver`] and drives the
@@ -20,12 +20,15 @@ use crate::argv::ParsedArgs;
 use crate::errors::{CliError, EXIT_OK};
 use crate::output::Output;
 
+#[path = "migration_apply.rs"]
+mod migration_apply;
 #[path = "migration_preview.rs"]
 pub(crate) mod migration_preview;
 
 /// `migrateCommand`.
 pub async fn migrate_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Result<i32, CliError> {
     match parsed.positional(0) {
+        Some("apply") => migration_apply::apply(parsed, out),
         Some("preview") => migration_preview::preview(parsed, out),
         Some("status") => migrate_status(parsed, out).await,
         Some("up") => migrate_up(parsed, out).await,
@@ -34,7 +37,7 @@ pub async fn migrate_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Resul
                 "Unknown migrate subcommand: {}",
                 other.unwrap_or("<missing>")
             ),
-            json!({ "expected": ["status", "up", "preview"] }),
+            json!({ "expected": ["status", "up", "preview", "apply"] }),
         )),
     }
 }

@@ -236,6 +236,9 @@ def main():
             server = launch(env)
             ready(server, endpoint)
             probe_sync(endpoint, "read", record_id)
+            if args.restore_cli:
+                # A restored store must accept new authenticated writes too.
+                probe_sync(endpoint, "write", secrets.token_hex(12))
         record = {"ok": True, "command": "dev", "profile": profile, "url": endpoint,
                   "ready": endpoint + "/ready", "schema": endpoint + "/schema",
                   "diagnostics": ".frick/local/server.log", "storage": CONFIG["storage"],

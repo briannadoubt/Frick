@@ -163,6 +163,11 @@ impl Project {
             ),
             ("frick_context", "Read current project metadata", vec![]),
             (
+                "frick_inspect_local",
+                "Inspect local SQLite record metadata and subscription evidence",
+                vec!["tenantId", "userId"],
+            ),
+            (
                 "frick_incident",
                 "Analyze an inline diagnostic report",
                 vec!["report", "tenantId", "traceId"],
@@ -221,6 +226,7 @@ impl Project {
                     | "frick_capabilities"
                     | "frick_schema"
                     | "frick_incident"
+                    | "frick_inspect_local"
             );
             if !self.permitted(name, read) {
                 continue;
@@ -336,6 +342,24 @@ impl Project {
                 args["traceId"].as_str().unwrap_or_default(),
             )
             .ok_or("project.invalid"),
+            "frick_inspect_local" => {
+                let [tenant, user] = ["tenantId", "userId"].map(|key| {
+                    args[key].as_str().filter(|v| {
+                        !v.is_empty()
+                            && v.len() <= 128
+                            && !v.starts_with('-')
+                            && !v.contains(char::is_control)
+                    })
+                });
+                self.cli(&[
+                    "inspect",
+                    "local",
+                    "--tenant-id",
+                    tenant.ok_or("project.invalid")?,
+                    "--user-id",
+                    user.ok_or("project.invalid")?,
+                ])
+            }
             "frick_context" => self.cli(&["context"]),
             "frick_capabilities" => self.cli(&["capabilities"]),
             "frick_schema" => self.cli(&["schema", "export"]),

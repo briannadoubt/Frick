@@ -7,6 +7,10 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+- Preview schema changes and apply reviewed additive exports with regenerated TypeScript, Swift and Kotlin bindings. Changes that require data transformations are refused. See [schema evolution](docs/schema-evolution.md).
+- CLI and project MCP errors now include shared recovery categories and safe locations for malformed schema files.
+- Inspect local SQLite record metadata and subscription evidence from the CLI or read-only project MCP. Trace local conditional mutation conflicts, denials and worker failures with a shared UUID.
+
 - Create, install and launch a supervised fullstack starter using `frick init inventory --dev`. Add `--check` for a read-only preflight.
 
 - Preview local development prerequisites and destination conflicts with `frick init <directory> --check` before creating a project.

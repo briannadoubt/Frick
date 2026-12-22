@@ -43,10 +43,53 @@ pub(super) fn inspect(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliE
     Ok(EXIT_OK)
 }
 
+// Preserve the order of the supplied recording. Only copy typed evidence.
+fn observation(event: &Value) -> Value {
+    let ctx = &event["context"];
+    let mut row = json!({});
+    if let Some(at) = event["at"].as_str().filter(|s| {
+        s.len() <= 35
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || b"-:TZ.+".contains(&b))
+    }) {
+        row["at"] = json!(at);
+    }
+    for key in [
+        "status",
+        "clientRevision",
+        "minimumClientRevision",
+        "attempt",
+        "failedJobs",
+        "lagMs",
+        "utilizationPercent",
+    ] {
+        if let Some(n) = ctx[key].as_u64() {
+            row[key] = json!(n);
+        }
+    }
+    for key in ["connected", "retryable"] {
+        if let Some(v) = ctx[key].as_bool() {
+            row[key] = json!(v);
+        }
+    }
+    row["kind"] = json!(
+        if ctx["failedJobs"].is_number() || ctx["jobState"] == "deadLettered" {
+            "worker"
+        } else if ctx["mutationId"].is_string() || ctx["status"].is_number() {
+            "mutation"
+        } else {
+            "sync"
+        }
+    );
+    row
+}
+
 pub(super) fn diagnose(report: &Value, tenant: &str, trace: &str) -> Option<Value> {
     if tenant.trim().is_empty() || trace.trim().is_empty() {
         return None;
     }
+    let mut timeline = Vec::new();
+    let mut conflict = false;
     let mut matched = 0;
     let mut mutation = false;
     let mut denied = false;
@@ -61,6 +104,10 @@ pub(super) fn diagnose(report: &Value, tenant: &str, trace: &str) -> Option<Valu
             continue;
         }
         matched += 1;
+        conflict |= ctx["status"] == 409;
+        if timeline.len() < 50 {
+            timeline.push(observation(event));
+        }
         mutation |= ctx["mutationId"].is_string();
         denied |= matches!(ctx["status"].as_u64(), Some(401 | 403)) || ctx["policy"] == "deny";
         stale |= ctx["clientRevision"]
@@ -75,6 +122,11 @@ pub(super) fn diagnose(report: &Value, tenant: &str, trace: &str) -> Option<Valu
     }
     let mut findings = Vec::new();
     for (hit, code, step) in [
+        (
+            conflict,
+            "mutation.conflict",
+            "Reload the latest object version and reconcile before retrying",
+        ),
         (
             denied,
             "access.denied",
@@ -111,7 +163,7 @@ pub(super) fn diagnose(report: &Value, tenant: &str, trace: &str) -> Option<Valu
         }
     }
     Some(
-        json!({"ok":true,"matched":matched,"mutationObserved":mutation,"findings":findings,"state":if matched==0{"missing"}else if findings.is_empty(){"inconclusive"}else{"attention"}}),
+        json!({"ok":true,"timeline":timeline,"truncated":matched>timeline.len(),"matched":matched,"mutationObserved":mutation,"findings":findings,"state":if matched==0{"missing"}else if findings.is_empty(){"inconclusive"}else{"attention"}}),
     )
 }
 

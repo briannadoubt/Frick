@@ -84,7 +84,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "migrate",
         summary: "Manage framework migrations",
-        subcommands: &["status", "up", "preview"],
+        subcommands: &["status", "up", "preview", "apply"],
     },
     CommandSpec {
         name: "doctor",
@@ -94,7 +94,15 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "inspect",
         summary: "Inspect runtime state from the local DB",
-        subcommands: &["app", "server", "db", "jobs", "diagnostics", "incident"],
+        subcommands: &[
+            "app",
+            "server",
+            "db",
+            "jobs",
+            "diagnostics",
+            "incident",
+            "local",
+        ],
     },
     CommandSpec {
         name: "reset",

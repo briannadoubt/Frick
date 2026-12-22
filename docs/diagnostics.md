@@ -27,3 +27,12 @@ For starter failures use `error.details.missingTools`, `portAvailable`,
 For migrations, `frick migrate status` can create an absent SQLite file.
 Verify that the target is the intended existing database before running it.
 Never infer approval to apply a migration from a diagnostic.
+
+### Locating a failure
+
+For invalid exports, read `error.recovery.location`. A parse failure includes
+the JSON line and column and a logical file name. External paths are labeled
+`FRICK_SCHEMA_PATH`. Invalid port values are omitted and the field is named
+instead. Starter prerequisite failures include a list of fixes. Project MCP
+returns the same recovery object under `structuredContent.recovery` and omits
+the raw message and details. A location can be absent when parsing never began.

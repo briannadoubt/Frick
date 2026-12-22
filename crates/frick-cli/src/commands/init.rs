@@ -92,9 +92,10 @@ fn read_options(parsed: &ParsedArgs) -> Result<InitOptions, CliError> {
         match port_flag.parse::<u16>() {
             Ok(value) => port = u32::from(value),
             _ => {
-                return Err(CliError::usage(format!(
-                    "--port must be an integer in [0, 65535], got {port_flag}"
-                )));
+                return Err(CliError::usage_with(
+                    "--port must be an integer in [0, 65535]",
+                    json!({"field":"--port"}),
+                ));
             }
         }
     }
@@ -462,7 +463,9 @@ pub fn init_command(
     let dir = &opts.directory;
     let start = parsed.flag_bool_present("dev");
     if start && (dir.exists() || !dir.parent().is_some_and(Path::is_dir)) {
-        return Err(CliError::refused("Use a new directory under an existing parent for --dev"));
+        return Err(CliError::refused(
+            "Use a new directory under an existing parent for --dev",
+        ));
     }
     if start || parsed.flag_bool_present("check") {
         let report = check_local_start(&opts)?;
@@ -539,11 +542,7 @@ pub fn init_command(
     Ok(EXIT_OK)
 }
 
-fn launch_starter(
-    opts: &InitOptions,
-    standalone: bool,
-    out: &mut Output,
-) -> Result<i32, CliError> {
+fn launch_starter(opts: &InitOptions, standalone: bool, out: &mut Output) -> Result<i32, CliError> {
     if opts.typescript {
         let installed = std::process::Command::new("pnpm")
             .args([

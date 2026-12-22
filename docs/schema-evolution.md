@@ -39,3 +39,33 @@ handshake can still accompany a breaking field change.
 It changes when a field changes even if the authored schema hash stays the
 same. Review again when either input changes. `identityReused` warns when
 distinct exports share that hash.
+
+## Apply an additive change
+
+Use a trusted standalone starter with an existing `Cargo.lock`, `schema.json`
+and generated SDKs. Save a backup before changing deployed data. Generate
+the proposed export separately and edit `src/main.rs` in the working app to
+match it. Keep the old `schema.json` in place until apply.
+
+```sh
+frick migrate preview --against schema.json --candidate ../next/schema.json
+# Review the fields, revision floors and digest.
+frick migrate apply --candidate ../next/schema.json --confirm "$PLAN_DIGEST"
+frick verify generated
+```
+
+Set `PLAN_DIGEST` to the reviewed `planDigest`. Apply requires an additive
+plan with an increased revision and a new nonempty schema hash. It runs
+the trusted app generator with locked Cargo dependencies in a temporary
+directory, so dependency downloads may occur. The generated schema must
+match the reviewed candidate. The CLI checks the candidate again and
+checks for app edits under the project lock before replacing the export
+and Swift, Kotlin and TypeScript bindings. Replacement errors trigger
+file rollback. The authored Rust source remains yours to manage.
+
+Apply never rewrites stored rows or runs database migrations. Restart
+the server with the reviewed export and verify existing clients separately.
+Use `migrate up` for framework store migrations. Destructive changes
+require a separately reviewed data transformation. The
+`--allow-data-loss` acknowledgment cannot override this restriction or a
+stale digest. A required field on populated objects needs a backfill.

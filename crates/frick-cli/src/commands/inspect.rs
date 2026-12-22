@@ -10,6 +10,9 @@
 //! still happens first so a malformed probe returns the usage error (exit 2) the
 //! test suite asserts.
 
+#[path = "local_inspect.rs"]
+mod local_inspect;
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use frick_server::standalone::{config_env, load_schema};
@@ -25,6 +28,7 @@ use crate::output::Output;
 /// `inspectCommand`.
 pub async fn inspect_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Result<i32, CliError> {
     match parsed.positional(0) {
+        Some("local") => local_inspect::inspect(parsed, out),
         Some("app") => super::project::context(out),
         Some("incident") => super::incident::inspect(parsed, out),
         Some("server") => inspect_server(parsed, out).await,
@@ -36,7 +40,7 @@ pub async fn inspect_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Resul
                 "Unknown inspect subcommand: {}",
                 other.unwrap_or("<missing>")
             ),
-            json!({ "expected": ["app","server", "db", "jobs", "diagnostics", "incident"] }),
+            json!({ "expected": ["app","local","server", "db", "jobs", "diagnostics", "incident"] }),
         )),
     }
 }

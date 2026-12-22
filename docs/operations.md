@@ -1646,3 +1646,18 @@ original. It expects 72 distinct objects, three sequential events and no
 duplicate append on replay through another process. This covers durable
 stream recovery. Cross-host WebSocket fanout and provider autoscaling
 require separate evidence.
+
+### Local development evidence
+
+Use [correlated event capture](trace-events.md) to diagnose conditional writes
+and workers. `frick inspect incident --input report.json --tenant-id demo --trace-id ID`
+and the read-only project MCP tool `frick_incident` return the same findings
+and up to 50 matching observations in recording order. A 409 identifies a
+write conflict independently of a stale client revision. The timeline omits
+event messages, mutation IDs and arbitrary context.
+
+For [local SQLite inspection](local-inspect.md), the project MCP tool
+`frick_inspect_local` takes `tenantId` and `userId` and matches the CLI default
+limit of 20. Treat the project bridge as a trusted local operator. These IDs
+are filters, not authentication. It exposes no subscription state without
+client evidence. See the [local cutover drill](cutover.md) for failure tests.

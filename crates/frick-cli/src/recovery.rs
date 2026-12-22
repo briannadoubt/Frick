@@ -11,7 +11,7 @@ pub(crate) fn guidance(command: &str, action: Option<&str>, code: &str) -> Value
         "resource": resource,
         "instruction": instruction,
         "command": next,
-        "destructive": matches!(command,"reset"|"restore") || (command=="deploy" && matches!(action,Some("apply"|"snapshot"))) || (command == "migrate" && action == Some("up")),
+        "destructive": matches!(command,"reset"|"restore") || (command=="deploy" && matches!(action,Some("apply"|"snapshot"))) || (command == "migrate" && matches!(action,Some("up"|"apply"))),
         "verify": verify,
     })
 }

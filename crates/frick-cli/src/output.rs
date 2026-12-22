@@ -67,6 +67,28 @@ impl Output<'_> {
     ) {
         let mut body = error.to_body();
         body["error"]["recovery"] = crate::recovery::guidance(command, action, &error.code);
+        if let Some(details) = &error.details {
+            let recovery = &mut body["error"]["recovery"];
+            match error.code.as_str() {
+                "schema.invalid" if details["file"].is_string() => {
+                    recovery["location"] = serde_json::json!({"file":details["file"],
+                        "line":details["line"].as_u64(),"column":details["column"].as_u64()});
+                    if details["line"].is_number() {
+                        recovery["instruction"] = "Repair the JSON at the indicated line and column, then validate again.".into();
+                    }
+                }
+                "cli.usage" if details["field"] == "--port" => {
+                    recovery["location"] = serde_json::json!({"field":"--port"});
+                    recovery["instruction"] =
+                        "Choose a port from 0 to 65535 and retry the preflight.".into();
+                }
+                "init.prerequisites" => recovery["fixes"] = details["fixes"].clone(),
+                "migrate.snapshot" => {
+                    recovery["location"] = serde_json::json!({"field":details["field"]})
+                }
+                _ => {}
+            }
+        }
         let payload = match self.mode {
             OutputMode::Pretty => serde_json::to_string_pretty(&body),
             OutputMode::Json => serde_json::to_string(&body),

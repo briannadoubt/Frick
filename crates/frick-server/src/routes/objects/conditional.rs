@@ -269,6 +269,14 @@ async fn prepare(
     ))
 }
 
+fn local_trace(headers: &HeaderMap, env: crate::config::FrickEnv) -> Option<&str> {
+    headers
+        .get("x-frick-trace-id")
+        .filter(|_| !env.is_production())
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| uuid::Uuid::parse_str(value).is_ok_and(|id| id.to_string() == *value))
+}
+
 async fn record_failure(
     state: &AppState,
     active: &ActiveApp,
@@ -285,7 +293,8 @@ async fn record_failure(
         .apps
         .get(active.resolved_id())
         .map_or(&state.schema, |app| &app.schema);
-    let fields = json!({"traceId":request_id,"mutationId":request_id,"status":status.as_u16(),
+    let trace = local_trace(headers, state.config.env).unwrap_or(request_id);
+    let fields = json!({"traceId":trace,"mutationId":request_id,"status":status.as_u16(),
                 "clientRevision":client,"minimumClientRevision":schema.minimum_client_revision});
     state
         .store
@@ -346,6 +355,18 @@ pub(super) async fn mutate(
             .apply_object_batch(active.app_id(), vec![mutation], Some(&principal.user_id))
             .await
     };
+    // A competing writer can invalidate a version between prepare and commit.
+    if matches!(result, Err(StoreError::ObjectVersionConflict { .. })) {
+        record_failure(
+            &state,
+            &active,
+            &principal,
+            &headers,
+            &request_id,
+            StatusCode::CONFLICT,
+        )
+        .await;
+    }
     match result {
         Ok(results) => {
             let Some(result) = results.first() else {
@@ -395,4 +416,22 @@ pub(super) async fn mutate(
         }
         Err(e) => respond_error(&store_error(&e), &request_id),
     }
+}
+
+#[test]
+fn trace_header_is_local_and_canonical() {
+    use crate::config::FrickEnv;
+    let mut headers = HeaderMap::new();
+    for value in [
+        "sensitive",
+        "77613D20-12B7-4994-9821-822B80553760",
+        "77613d2012b749949821822b80553760",
+    ] {
+        headers.insert("x-frick-trace-id", value.parse().unwrap());
+        assert_eq!(local_trace(&headers, FrickEnv::Development), None);
+    }
+    let id = "77613d20-12b7-4994-9821-822b80553760";
+    headers.insert("x-frick-trace-id", id.parse().unwrap());
+    assert_eq!(local_trace(&headers, FrickEnv::Development), Some(id));
+    assert_eq!(local_trace(&headers, FrickEnv::Production), None);
 }
