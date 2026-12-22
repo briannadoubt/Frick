@@ -2,7 +2,35 @@
 
 The CLI defaults to the matching Git release tag for Rust and exact versions for npm. The app version is independent. Commit the generated Cargo and pnpm lockfiles. The first build needs network access. For local framework changes or before a new tag exists, use `--crate-deps path` with the checkout available. Use `--crates-dir` for a custom checkout.
 
-Install this branch’s CLI and server together from the Frick checkout. The published 0.10.0 CLI predates portable defaults and needs the checkout. The portable template has been tested against the 0.10.0 framework tag.
+## Prebuilt tools
+
+For a stable release with binary assets, use its exact tag and matching installer.
+The first planned release is 0.13.0. Version 0.12.0 requires the source build below.
+The initial targets are Apple Silicon macOS and x86-64 Linux with glibc
+(Ubuntu 24.04 build host). Installing these tools needs Bash, curl, tar and
+sha256sum or shasum. Building a generated Rust app still needs Cargo.
+
+```sh
+version=0.13.0
+curl -fsSL "https://raw.githubusercontent.com/briannadoubt/Frick/$version/scripts/install.sh" -o install-frick.sh &&
+  bash install-frick.sh "$version"
+export PATH="$HOME/.local/share/frick/bin:$PATH"
+frick --version
+frick-server --version
+```
+
+Review the downloaded script before running it if desired. Set
+`FRICK_INSTALL_DIR` to an absolute dedicated directory to override the default
+and add its `bin` directory to PATH. The installer does not edit shell profiles.
+It checks the archive against the SHA-256 file from the same GitHub release,
+then checks both executable versions before switching the bin symlink. This
+detects corruption and relies on GitHub for the authenticity of both files.
+Rerun with a different published version to upgrade or switch back.
+Older bundles remain available in the installation directory.
+
+## Source build
+
+Install the CLI and server together from a matching Frick checkout.
 
 ```sh
 cargo install --locked --path crates/frick-cli

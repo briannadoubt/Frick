@@ -7,6 +7,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+- Install the CLI and standalone server together from versioned macOS arm64 and Linux x86-64 release assets. See [prebuilt tools](docs/authoring.md#prebuilt-tools).
+
 - Check the installed CLI or standalone server with `frick --version` or `frick-server --version`. Both accept `-V` outside a project.
 
 ## 0.12.0 — 2026-12-22
