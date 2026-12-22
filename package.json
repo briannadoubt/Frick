@@ -6,6 +6,7 @@
   "packageManager": "pnpm@10.0.0",
   "scripts": {
     "build:packages": "tsc -b --force packages/protocol packages/core packages/react packages/devtools packages/design packages/design-web",
+    "pack:client": "pnpm build:packages && node scripts/pack-client.mjs",
     "test": "pnpm build:packages && vitest run",
     "typecheck": "tsc -b packages/protocol packages/core packages/react packages/devtools packages/design packages/design-web apps/web",
     "rust:test": "cargo test --workspace",

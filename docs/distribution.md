@@ -49,3 +49,13 @@ Generate fresh clients and migrate 0.11 fixtures. Check version alignment,
 one direct Frick dependency per platform, offline recovery and two-session
 sync. Keep existing publish jobs until their replacements pass a disposable
 rehearsal. Use local or guaranteed no-cost infrastructure only.
+
+## Local development checks
+
+Run `pnpm pack:client` from the repository root. It builds the six modules
+and writes one private candidate tarball under `dist/` with the current
+workspace version. Install the tarball in an empty directory for testing.
+It has no dependency on the old Frick packages. React bindings and DevTools
+expect React. Web design additionally expects React DOM and lucide-react.
+The SFU adapter can use mediasoup-client. These peers are optional for
+runtime-only apps. This rehearsal does not register a new npm package.
