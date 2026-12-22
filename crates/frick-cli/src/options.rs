@@ -24,6 +24,7 @@ pub(crate) fn options(command: &str, action: Option<&str>) -> (&'static str, usi
         ("examples", Some(_)) => ("platform", 1),
         ("lint", _) => ("against", 0),
         ("doctor", _) => ("db-path env", 0),
+        ("migrate", Some("preview")) => ("against candidate", 1),
         ("migrate", Some("up")) => ("db-path env confirm-prod", 1),
         ("inspect", Some("diagnostics")) => ("db-path env tenant-id", usize::MAX),
         ("migrate" | "inspect", _) => ("db-path env", 1),
@@ -45,7 +46,7 @@ pub(crate) fn options(command: &str, action: Option<&str>) -> (&'static str, usi
         ("deploy", Some("image")) => ("dry-run tag dockerfile context push", 1),
         ("deploy", Some(_)) => ("dry-run", 1),
         ("init", _) => (
-            "name port version check clients storage auth features install no-install skip-schema-check mcp no-typescript typescript agents crate-deps crates-dir",
+            "name port version check dev clients storage auth features install no-install skip-schema-check mcp no-typescript typescript agents crate-deps crates-dir",
             1,
         ),
         ("scaffold", _) => ("directory cwd", 2),

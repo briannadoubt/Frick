@@ -329,7 +329,8 @@ def main():
                 except OSError:
                     print(json.dumps({"ok": False, "state": "disconnected", "remedy": "Check the local process"}), flush=True)
         elif not args.check:
-            print(json.dumps({**record, "started": True}), flush=True)
+            print(json.dumps({**record, "started": True, "directory": str(Path.cwd()),
+                              "shutdown": "Press Ctrl-C or send SIGTERM to the supervisor"}), flush=True)
             while server.poll() is None and (not web or web.poll() is None):
                 time.sleep(.25)
             raise SystemExit("A service exited. Check .frick/local logs.")

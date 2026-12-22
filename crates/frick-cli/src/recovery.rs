@@ -4,13 +4,40 @@ use serde_json::{Value, json};
 
 pub(crate) fn guidance(command: &str, action: Option<&str>, code: &str) -> Value {
     let (resource, instruction, next, verify) = recommendation(command, action, code);
+    let (cause, field) = diagnostic(command, action, code);
     json!({
+        "cause": cause,
+        "field": field,
         "resource": resource,
         "instruction": instruction,
         "command": next,
         "destructive": matches!(command,"reset"|"restore") || (command=="deploy" && matches!(action,Some("apply"|"snapshot"))) || (command == "migrate" && action == Some("up")),
         "verify": verify,
     })
+}
+
+// These are stable categories and logical input fields. Never derive them
+// from error messages, which may contain paths, identifiers or credentials.
+fn diagnostic(command: &str, action: Option<&str>, code: &str) -> (&'static str, &'static str) {
+    match (command, action, code) {
+        ("init", _, "init.prerequisites") => ("starter_prerequisites", "details.fixes"),
+        ("init", _, "cli.refused") => ("destination_conflict", "directory"),
+        ("init", _, "init.install") => ("dependency_install", "package.json"),
+        ("dev", _, "dev.runtime") => ("missing_runtime", "PATH"),
+        ("dev", _, "dev.failed") => ("startup_failed", ".frick/local/server.log"),
+        ("migrate", Some("up"), "cli.refused") => ("migration_refused", "environment"),
+        (_, _, "cli.store") => ("storage_failure", "database"),
+        (_, _, "cli.config") => ("invalid_configuration", "environment"),
+        ("init", _, "schema.invalid") => ("invalid_schema", "starter"),
+        (_, _, "schema.invalid") => ("invalid_schema", "schema"),
+        (_, _, "schema.generate" | "verify.generator") => ("schema_build", "Cargo.toml"),
+        (_, _, "verify.generatedDrift") => ("generated_drift", "generated"),
+        (_, _, "cli.usage") => ("invalid_input", "arguments"),
+        (_, _, "cli.refused") => ("operation_refused", "target"),
+        (_, _, "cli.unsupported") => ("unsupported_operation", "command"),
+        (_, _, "cli.io" | "verify.io") => ("filesystem_failure", "path"),
+        _ => ("command_failed", "command"),
+    }
 }
 
 type Recommendation = (

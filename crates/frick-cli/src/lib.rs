@@ -84,7 +84,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "migrate",
         summary: "Manage framework migrations",
-        subcommands: &["status", "up"],
+        subcommands: &["status", "up", "preview"],
     },
     CommandSpec {
         name: "doctor",
@@ -142,7 +142,7 @@ const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "init",
-        summary: "Scaffold a new Frick application at the given directory",
+        summary: "Scaffold an app, optionally install and launch it with --dev",
         subcommands: &[],
     },
     CommandSpec {
@@ -251,7 +251,7 @@ async fn dispatch(
         "tenants" => commands::tenants::tenants_command(&child, &mut out).await,
         "dev" => commands::dev::dev_command(&child, &mut out, standalone),
         "deploy" => commands::deploy::deploy_command(&child, &mut out),
-        "init" => commands::init::init_command(&child, &mut out),
+        "init" => commands::init::init_command(&child, &mut out, standalone),
         "scaffold" => commands::scaffold::scaffold_command(&child, &mut out),
         "dashboard" => commands::dashboard::dashboard_command(&child, &mut out).await,
         "mcp" => commands::mcp::mcp_command(&child, &mut out).await,

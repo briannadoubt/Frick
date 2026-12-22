@@ -73,7 +73,7 @@ fn read_options(parsed: &ParsedArgs) -> Result<InitOptions, CliError> {
         return Err(CliError::usage_with(
             "frick init requires a target <directory>",
             json!({
-                "usage": "frick init <directory> [--check] [--name <name>] [--port <port>] [--version <ver>] [--no-install] [--clients typescript,react,swiftui,android|none] [--storage sqlite|postgres] [--auth password|demo] [--features items,mcp] [--crate-deps git|path|version] [--no-typescript] [--agents all|codex,claude,cursor] [--mcp]"
+                "usage": "frick init <directory> [--check] [--dev] [--name <name>] [--port <port>] [--version <ver>] [--no-install] [--clients typescript,react,swiftui,android|none] [--storage sqlite|postgres] [--auth password|demo] [--features items,mcp] [--crate-deps git|path|version] [--no-typescript] [--agents all|codex,claude,cursor] [--mcp]"
             }),
         ));
     };
@@ -120,7 +120,20 @@ fn read_options(parsed: &ParsedArgs) -> Result<InitOptions, CliError> {
         || parsed.flag_str("typescript") == Some("false")
         || matches!(parsed.flags.get("typescript"), Some(FlagValue::Bool(false))));
 
-    let settings = super::starter::settings(parsed, &app_name, port, typescript)?;
+    let mut starter = parsed.clone();
+    if parsed.flag_bool_present("dev") {
+        if parsed.flag_present("no-install") || parsed.flag_present("skip-schema-check") {
+            return Err(CliError::usage(
+                "--dev requires installation and schema checks",
+            ));
+        }
+        if typescript && !parsed.flag_present("clients") {
+            starter
+                .flags
+                .insert("clients".into(), FlagValue::Str("react".into()));
+        }
+    }
+    let settings = super::starter::settings(&starter, &app_name, port, typescript)?;
     let typescript = settings["clients"]
         .as_array()
         .is_some_and(|items| items.iter().any(|v| v == "typescript" || v == "react"));
@@ -425,7 +438,11 @@ fn check_destination(opts: &InitOptions) -> Result<(), CliError> {
 }
 
 /// `initCommand`.
-pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {
+pub fn init_command(
+    parsed: &ParsedArgs,
+    out: &mut Output,
+    standalone: bool,
+) -> Result<i32, CliError> {
     let opts = read_options(parsed)?;
     let crate_name = crate_name_from(&opts.app_name);
     let init_vars = InitVariables {
@@ -443,9 +460,20 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
 
     check_destination(&opts)?;
     let dir = &opts.directory;
-    if parsed.flag_bool_present("check") {
-        out.emit(&check_local_start(&opts)?);
-        return Ok(EXIT_OK);
+    let start = parsed.flag_bool_present("dev");
+    if start && (dir.exists() || !dir.parent().is_some_and(Path::is_dir)) {
+        return Err(CliError::refused("Use a new directory under an existing parent for --dev"));
+    }
+    if start || parsed.flag_bool_present("check") {
+        let report = check_local_start(&opts)?;
+        if parsed.flag_bool_present("check") {
+            out.emit(&report);
+            return Ok(EXIT_OK);
+        }
+        // Never auto-execute code in a pre-existing destination.
+        fs::create_dir(dir).map_err(|_| {
+            CliError::refused("Choose a new directory under an existing writable parent for --dev")
+        })?;
     }
     // The Rust crate is the source of truth.
     write_rust_scaffold(dir, &init_vars, &mut created)?;
@@ -463,6 +491,9 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
 
     for (file, body) in &opts.extra_files {
         write_file_fresh(&dir.join(file), body, &mut created)?;
+    }
+    if start {
+        return launch_starter(&opts, standalone, out);
     }
     let mcp_config: Option<Value> = if opts.mcp {
         Some(create_mcp_client_config(&McpClientOptions {
@@ -506,4 +537,38 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
     out.emit(&Value::Object(record));
 
     Ok(EXIT_OK)
+}
+
+fn launch_starter(
+    opts: &InitOptions,
+    standalone: bool,
+    out: &mut Output,
+) -> Result<i32, CliError> {
+    if opts.typescript {
+        let installed = std::process::Command::new("pnpm")
+            .args([
+                "install",
+                "--ignore-workspace",
+                "--ignore-scripts",
+                "--prefer-offline",
+            ])
+            .current_dir(&opts.directory)
+            .stdout(std::process::Stdio::null())
+            .status();
+        if !installed.is_ok_and(|status| status.success()) {
+            return Err(CliError::failure_with(
+                "init.install",
+                "Starter created. Check registry access, then run pnpm install and frick dev inside it.",
+                json!({"directory":opts.directory,"filesWritten":true}),
+            ));
+        }
+    }
+    super::dev::supervise(
+        &opts.directory,
+        opts.settings["storage"].as_str().unwrap_or("sqlite"),
+        super::starter::selected(&opts.settings, "react"),
+        false,
+        standalone,
+        out,
+    )
 }

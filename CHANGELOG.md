@@ -7,6 +7,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+- Create, install and launch a supervised fullstack starter using `frick init inventory --dev`. Add `--check` for a read-only preflight.
+
 - Preview local development prerequisites and destination conflicts with `frick init <directory> --check` before creating a project.
 
 - Install the CLI and standalone server together from versioned macOS arm64 and Linux x86-64 release assets. See [prebuilt tools](docs/authoring.md#prebuilt-tools).

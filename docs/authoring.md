@@ -1,5 +1,9 @@
 # App authoring
 
+## Create and run a starter
+
+From a trusted parent directory run `frick init inventory --dev`. This requires a new destination. It defaults to React and SQLite, installs dependencies with pnpm lifecycle scripts disabled, runs the generated Rust schema, starts the installed frick-server and reports the API, readiness and browser URLs. Use `--clients none` for a backend only. Use `--port 0` for an available local port. Add `--check` to preview prerequisites without creating the app. Press Ctrl-C to stop both processes. Restart with `frick dev` inside the new directory. Keep `.frick/local` private. If installation fails, fix registry access and run `pnpm install` and `frick dev` in the generated directory. Plain `frick init` remains scaffold-only.
+
 The CLI defaults to the matching Git release tag for Rust and exact versions for npm. The app version is independent. Commit the generated Cargo and pnpm lockfiles. The first build needs network access. For local framework changes or before a new tag exists, use `--crate-deps path` with the checkout available. Use `--crates-dir` for a custom checkout.
 
 ## Prebuilt tools
