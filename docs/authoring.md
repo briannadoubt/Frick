@@ -46,6 +46,16 @@ frick scaffold object Warehouse
 cargo run -- serve
 ```
 
+Before creating a starter, run `frick init inventory --clients react --check`
+from the parent directory. Use the same client, storage and port flags you
+intend to use for creation. This validates target paths and schema, looks
+for executables in absolute PATH entries, checks the local environment and
+briefly binds the loopback port. It creates no files and runs no tools.
+It does not check tool versions, Docker daemon availability, package network
+access or native SDKs. Missing tools and busy ports return
+`init.prerequisites` with `error.details.fixes`. Correct the problems and
+repeat the check. Omit `--check` to create the starter.
+
 Visit `http://127.0.0.1:4099/ready` for readiness and `http://127.0.0.1:4099/schema` for the active schema. The default port comes from `frick init --port`. Set `FRICK_PORT` to override it at startup.
 
 ## Starter options

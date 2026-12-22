@@ -3,7 +3,31 @@
 use serde_json::{Value, json};
 
 pub(crate) fn guidance(command: &str, action: Option<&str>, code: &str) -> Value {
-    let (resource, instruction, next, verify) = match (command, action, code) {
+    let (resource, instruction, next, verify) = recommendation(command, action, code);
+    json!({
+        "resource": resource,
+        "instruction": instruction,
+        "command": next,
+        "destructive": matches!(command,"reset"|"restore") || (command=="deploy" && matches!(action,Some("apply"|"snapshot"))) || (command == "migrate" && action == Some("up")),
+        "verify": verify,
+    })
+}
+
+type Recommendation = (
+    &'static str,
+    &'static str,
+    Option<&'static str>,
+    &'static str,
+);
+
+fn recommendation(command: &str, action: Option<&str>, code: &str) -> Recommendation {
+    match (command, action, code) {
+        ("init", _, "init.prerequisites") => (
+            "local starter",
+            "Apply the listed fixes and repeat the same init request with --check.",
+            None,
+            "frick doctor",
+        ),
         (_, _, "cli.config") => (
             "configuration",
             "Check the environment and required configuration locally.",
@@ -91,25 +115,10 @@ pub(crate) fn guidance(command: &str, action: Option<&str>, code: &str) -> Value
             Some("frick help"),
             "frick help",
         ),
-    };
-    json!({
-        "resource": resource,
-        "instruction": instruction,
-        "command": next,
-        "destructive": matches!(command,"reset"|"restore") || (command=="deploy" && matches!(action,Some("apply"|"snapshot"))) || (command == "migrate" && action == Some("up")),
-        "verify": verify,
-    })
+    }
 }
 
-fn preview(
-    command: &str,
-    action: Option<&str>,
-) -> (
-    &'static str,
-    &'static str,
-    Option<&'static str>,
-    &'static str,
-) {
+fn preview(command: &str, action: Option<&str>) -> Recommendation {
     let (resource, next) = match (command, action) {
         ("deploy", Some("image")) => ("image", "frick deploy image --dry-run"),
         ("deploy", _) => ("deployment", "frick deploy --dry-run"),

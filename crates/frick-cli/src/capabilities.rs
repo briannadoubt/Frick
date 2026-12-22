@@ -31,9 +31,8 @@ fn permissions(name: &str, action: Option<&str>) -> &'static [&'static str] {
             "project.execute",
             "network.dependencies",
         ],
-        ("init" | "scaffold" | "agents", _) | ("schema", Some("export")) => {
-            &["files.read", "files.write"]
-        }
+        ("init", _) => &["files.read", "files.write", "network.listen"],
+        ("scaffold" | "agents", _) | ("schema", Some("export")) => &["files.read", "files.write"],
         ("inspect", Some("app" | "incident")) | ("schema" | "lint" | "context", _) => {
             &["files.read"]
         }

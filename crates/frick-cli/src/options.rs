@@ -45,7 +45,7 @@ pub(crate) fn options(command: &str, action: Option<&str>) -> (&'static str, usi
         ("deploy", Some("image")) => ("dry-run tag dockerfile context push", 1),
         ("deploy", Some(_)) => ("dry-run", 1),
         ("init", _) => (
-            "name port version clients storage auth features install no-install skip-schema-check mcp no-typescript typescript agents crate-deps crates-dir",
+            "name port version check clients storage auth features install no-install skip-schema-check mcp no-typescript typescript agents crate-deps crates-dir",
             1,
         ),
         ("scaffold", _) => ("directory cwd", 2),
