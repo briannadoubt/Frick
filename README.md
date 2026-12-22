@@ -7,6 +7,14 @@ The sync server, the `frick` CLI, and the MCP bridge are Rust crates under
 React bindings, Swift SDK, and Kotlin SDK stay TypeScript/Swift/Kotlin under
 `packages/` and `apps/`.
 
+## Choose a client
+
+The 0.12.0 candidate uses one Frick dependency per platform. Install
+`@fricken/client` for JavaScript, select products from this repository in
+SwiftPM, or use `dev.frick:frick-client` in Gradle. See the
+[installation and migration guide](docs/distribution.md) for optional UI
+dependencies and the transition from 0.11.x.
+
 ## Start a new app
 
 Install this branch’s CLI and server from the checkout. The generated app uses the matching released framework tag. See [App authoring](./docs/authoring.md) for local development.

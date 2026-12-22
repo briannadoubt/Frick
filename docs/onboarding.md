@@ -1,6 +1,6 @@
 # Onboarding
 
-For a new app, start with the [app quickstart](./authoring.md).
+See [one dependency per platform](distribution.md) for client setup. For a new app, start with the [app quickstart](./authoring.md).
 
 Welcome. This guide is for someone seeing Frick for the first time. It explains the mental model, walks you through running the repo in about fifteen minutes, and points to the next thing to read for each common workflow.
 

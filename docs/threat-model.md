@@ -307,7 +307,7 @@ the server can no longer interpret, or vice versa.
   the handshake.
 
 - The framework supports OPTIONAL detached signing of generated schema
-  artefacts. `signSchemaArtifact` / `verifySchemaArtifact` (`@fricken/protocol`)
+  artefacts. `signSchemaArtifact` / `verifySchemaArtifact` (`@fricken/client/protocol`)
   use Ed25519 (`node:crypto`) to sign a canonical representation of the schema
   identity — `schemaId` + `schemaHash` + `schemaRevision` + a manifest of the
   emitted artifact files and their SHA-256 digests. When

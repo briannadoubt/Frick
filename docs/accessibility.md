@@ -3,7 +3,7 @@
 Status: Contract baseline for FR-101 (Design system accessibility hardening).
 
 This document is the accessibility contract for the Frick design system. It
-describes the guarantees the design tokens and `@fricken/design-web` components
+describes the guarantees the design tokens and `@fricken/client/design` components
 make, and the mechanisms that enforce them. The contract is intentionally
 cross-platform in intent (the contrast core and icon-name contract are
 platform-agnostic); the enforced surface today is the TypeScript/web design
@@ -15,10 +15,10 @@ The contract has five parts: **icon names**, **keyboard navigation + focus**,
 
 ## 1. Icon names
 
-`@fricken/design-web` exports a frozen, documented set of icon names:
+`@fricken/client/design` exports a frozen, documented set of icon names:
 
 ```ts
-import { frickIconNames, isFrickIconName, type FrickIconName } from "@fricken/design-web";
+import { frickIconNames, isFrickIconName, type FrickIconName } from "@fricken/client/design";
 ```
 
 - `frickIconNames` is the canonical, ordered list of contract names.
@@ -81,7 +81,7 @@ Enforced by `packages/design-web/src/a11y.test.tsx` and
 
 ## 4. Color contrast
 
-`@fricken/design` ships a pure, dependency-free contrast core and a declarative
+`@fricken/client/tokens` ships a pure, dependency-free contrast core and a declarative
 contract over the resolved tokens.
 
 ```ts
@@ -93,7 +93,7 @@ import {
   WCAG_CONTRAST,
   SEMANTIC_CONTRAST_PAIRS,
   checkContrastPairs,
-} from "@fricken/design";
+} from "@fricken/client/tokens";
 ```
 
 - `contrastRatio(a, b)` returns the WCAG 2.1 ratio (1–21) for two hex colors.

@@ -49,7 +49,7 @@ def candidate_registry(root, tmp, env):
         routes["/@fricken/client"] = json.dumps({"name": manifest["name"], "dist-tags": {"latest": version},
                                                  "versions": {version: manifest}}).encode()
         config = tmp / "npmrc"
-        config.write_text(f"@fricken:registry={base}/\nfetch-retries=1\n")
+        config.write_text(f"@fricken:registry={base}/\nfetch-retries=1\nstore-dir={tmp}/store\ncache-dir={tmp}/cache\n")
         env.update(npm_config_userconfig=str(config), npm_config_cache=str(tmp / "npm-cache"))
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()

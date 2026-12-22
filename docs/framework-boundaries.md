@@ -2,22 +2,22 @@
 
 Status: Contract baseline audit.
 
-See the [0.12.0 distribution plan](distribution.md) for the proposed public entry points.
+See the [distribution guide](distribution.md) for client installation and public entry points.
 
 ## Public Framework Packages
 
-- `@fricken/protocol`: canonical schema types, codecs, frame types, generated artifact helpers, schema compatibility helpers, shared error envelopes, capability metadata, and protocol fixtures.
-- `@fricken/core`: UI-agnostic TypeScript runtime for cache, subscriptions, sync status, offline appends, presence, signals, and schema compatibility behavior.
-- `@fricken/react`: React provider and hooks over `@fricken/core`.
-- `@fricken/devtools`: embeddable React DevTools widgets for client sync status,
+- `@fricken/client/protocol`: canonical schema types, codecs, frame types, generated artifact helpers, schema compatibility helpers, shared error envelopes, capability metadata, and protocol fixtures.
+- `@fricken/client`: UI-agnostic TypeScript runtime for cache, subscriptions, sync status, offline appends, presence, signals, and schema compatibility behavior.
+- `@fricken/client/react`: React provider and hooks over `@fricken/client`.
+- `@fricken/client/devtools`: embeddable React DevTools widgets for client sync status,
   pending mutations, optimistic overlays, and runtime diagnostics.
 - `frick-mcp` provides the shared tools for the CLI stdio bridge and the
   optional server-mounted HTTP endpoint. Both default to read-only access.
   [Object changes and stream appends](operations.md#mcp-access-modes) require
   explicit write access and the app's normal authorization checks.
 - `frick init --agents all` writes app-owned guidance and metadata. The CLI refreshes its marked section in `AGENTS.md` with `frick agents refresh`.
-- `@fricken/design`: canonical design-token authoring and generation.
-- `@fricken/design-web`: reusable React design primitives and workspace shell components.
+- `@fricken/client/tokens`: canonical design-token authoring and generation.
+- `@fricken/client/design`: reusable React design primitives and workspace shell components.
 - `packages/swift`: Swift client SDK package.
 - `packages/design-swift`: Swift design package.
 - `apps/android/frick`: Android/Kotlin client SDK module.
@@ -30,7 +30,7 @@ See the [0.12.0 distribution plan](distribution.md) for the proposed public entr
 ## Rust workspace
 
 - `crates/frick-protocol`: Rust wire protocol, schema identity, structured
-  error envelope, and fixture-pinned codecs that must match `@fricken/protocol`.
+  error envelope, and fixture-pinned codecs that must match `@fricken/client/protocol`.
 - `crates/frick-schema`: Rust schema authoring DSL and breaking-change lint.
 - `crates/frick-codegen`: Rust code generation for Swift, Kotlin, and
   TypeScript DTO outputs.

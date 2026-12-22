@@ -320,7 +320,7 @@ touching `SFrameCipherTransform` or the media path. See [Follow-ups](#follow-ups
 ## The seam (this ticket)
 
 [`packages/core/src/e2ee.ts`](../packages/core/src/e2ee.ts), exported from
-`@fricken/core`, framework-agnostic and DOM-free:
+`@fricken/client`, framework-agnostic and DOM-free:
 
 - **`CallKeyEpochManager`** — current/previous epoch, `rotate(members)` on
   membership change, `adopt(epoch)` for peers, `keyFor(epochId)` on receive with
