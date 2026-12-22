@@ -65,6 +65,8 @@ dependencies {
     // The compiler plugin also runs on the headless build. Keep its prerequisite off the published runtime classpath.
     compileOnly(platform("androidx.compose:compose-bom:2026.05.00"))
     compileOnly("androidx.compose.runtime:runtime")
+    testCompileOnly(platform("androidx.compose:compose-bom:2026.05.00"))
+    testCompileOnly("androidx.compose.runtime:runtime")
     add("uiApi", platform("androidx.compose:compose-bom:2026.05.00"))
     add("uiApi", "androidx.activity:activity-compose:1.13.1")
     add("uiApi", "androidx.compose.foundation:foundation")

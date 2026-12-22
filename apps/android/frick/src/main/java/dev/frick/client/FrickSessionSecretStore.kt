@@ -63,6 +63,8 @@ class InMemorySessionSecretStore(initial: String? = null) : SessionSecretStore {
  * to whether the prefs are encrypted — tests can pass a plain in-memory prefs
  * double — but the only production constructor path encrypts.
  */
+// Core also ships without the UI variant which supplies KTX.
+@android.annotation.SuppressLint("UseKtx")
 class SharedPreferencesSessionSecretStore(
     private val prefs: SharedPreferences,
     private val key: String = DEFAULT_KEY,
