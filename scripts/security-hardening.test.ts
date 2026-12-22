@@ -71,7 +71,7 @@ describe("release hardening", () => {
     const ci = read(".github/workflows/ci.yml");
     const publishAndroid = read(".github/workflows/publish-android.yml");
     const publishNpm = read(".github/workflows/publish-npm.yml");
-    const publishSwift = read(".github/workflows/publish-swift.yml");
+    const publishSwift = read(".github/workflows/verify-swift.yml");
     const releaseAutotag = read(".github/workflows/release-autotag.yml");
     const workflows = `${ci}\n${publishAndroid}\n${publishNpm}\n${publishSwift}\n${releaseAutotag}`;
 
@@ -91,12 +91,12 @@ describe("release hardening", () => {
     expect(publishAndroid).toContain('"${GITHUB_REF_NAME}" != "${frickVersion}"');
   });
 
-  test("Swift CI verifies both mirror tags without write credentials", () => {
-    const publishSwift = read(".github/workflows/publish-swift.yml");
+  test("Swift CI verifies the tagged root package without write credentials", () => {
+    const publishSwift = read(".github/workflows/verify-swift.yml");
     expect(publishSwift).toContain("if: ${{ startsWith(github.ref, 'refs/tags/') }}");
     expect(publishSwift).toContain("'[0-9]+.[0-9]+.[0-9]+'");
     expect(publishSwift).toContain("contents: read");
-    expect(publishSwift).toContain("--verify");
+    expect(publishSwift).toContain('check-swift-consumer.sh "$GITHUB_REF_NAME"');
     expect(publishSwift).not.toContain("--publish");
     expect(publishSwift).not.toContain("secrets.");
     expect(publishSwift).not.toContain("SWIFT_MIRROR_TOKEN");

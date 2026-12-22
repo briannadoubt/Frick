@@ -4,21 +4,30 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/Frick" "$tmp/App/Sources/Consumer"
-git archive HEAD packages/swift/Sources packages/design-swift/Sources \
+mkdir -p "$tmp/App/Sources/Consumer"
+if [[ $# == 1 ]]; then
+  version=$1
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 2
+  url=https://github.com/briannadoubt/Frick.git
+  test "$(git rev-parse "refs/tags/$version^{commit}")" = "$(git rev-parse HEAD)"
+else
+  version=0.12.0
+  url="file://$tmp/Frick"
+  mkdir "$tmp/Frick"
+  git archive HEAD Package.swift packages/swift/Sources packages/design-swift/Sources \
     packages/swift/Tests packages/design-swift/Tests | tar -xf - -C "$tmp/Frick"
-cp Package.swift "$tmp/Frick/"
-git -C "$tmp/Frick" init -q
-git -C "$tmp/Frick" add .
-git -C "$tmp/Frick" -c user.name=Test -c user.email=test@example.invalid commit -qm fixture
-git -C "$tmp/Frick" tag 0.12.0
+  git -C "$tmp/Frick" init -q
+  git -C "$tmp/Frick" add .
+  git -C "$tmp/Frick" -c user.name=Test -c user.email=test@example.invalid commit -qm fixture
+  git -C "$tmp/Frick" tag "$version"
+fi
 cd "$tmp/App"
 cat > Package.swift <<SWIFT
 // swift-tools-version: 6.0
 import PackageDescription
 let package = Package(
     name: "Consumer", platforms: [.macOS(.v14)],
-    dependencies: [.package(url: "file://$tmp/Frick", exact: "0.12.0")],
+    dependencies: [.package(url: "$url", exact: "$version")],
     targets: [.executableTarget(name: "Consumer", dependencies: [
         .product(name: "FrickSwift", package: "Frick"),
         .product(name: "FrickDesign", package: "Frick"),

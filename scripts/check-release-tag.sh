@@ -39,7 +39,7 @@ bash "$script"
 [[ "$(git --git-dir="$tmp/remote" rev-parse "refs/tags/$VERSION^{}")" == "$GITHUB_SHA" ]] || { echo "Release check failed on line $LINENO" >&2; exit 1; }
 bash "$script"
 [[ "$(wc -l <"$CALLS")" -eq 4 ]] || { echo "Release check failed on line $LINENO" >&2; exit 1; }
-for name in publish-npm publish-swift publish-android agent-benchmarks; do
+for name in publish-npm verify-swift publish-android agent-benchmarks; do
   grep -Fxq "workflow run $name.yml --ref $VERSION" "$CALLS"
 done
 echo '{"version":"1.2.4"}' >packages/protocol/package.json
@@ -49,7 +49,7 @@ export VERSION=1.2.4
 reject DRY_RUN=false
 git push -q origin main
 mv .github/workflows/agent-benchmarks.yml "$tmp/benchmark"
-reject FAIL_JOB=publish-swift.yml
+reject FAIL_JOB=verify-swift.yml
 bash "$script"
 [[ "$(wc -l <"$CALLS")" -eq 7 ]] || { echo "Release check failed on line $LINENO" >&2; exit 1; }
 echo 'Release tag rehearsal passed'

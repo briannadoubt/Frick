@@ -75,44 +75,18 @@ are discarded at exit. Use the same Docker context for the
 4. **Auto-tag fires.** `release-autotag.yml` sees the `chore(release):` commit, reads the version, verifies the Android version is in lockstep, and pushes a single bare **`0.3.0`** tag with the built-in `GITHUB_TOKEN`. The job explicitly dispatches all three publishers at the new tag, plus starter benchmarks when available.
 5. **Publish.** The `0.3.0` tag fans out to:
    - `publish-npm.yml` → npm trusted publishing (provenance), publishing any missing package versions.
-   - `publish-swift.yml` builds both Swift packages and checks their public
-     tags. Run the maintainer command below as soon as the main tag exists.
+   - `verify-swift.yml` tests the root package and resolves both Swift products at the new tag.
    - `publish-android.yml` → GitHub Packages Maven artifact.
 
 Do **not** publish from a feature branch. You can also push the bare tag by hand instead of relying on auto-tag.
 
-## Swift: the monorepo is the source; the mirror is output
+## Swift distribution
 
-SwiftPM cannot resolve a package nested in a subdirectory — `Package.swift` must sit at a repo root. So `packages/swift` is mirrored (with history) to **`briannadoubt/FrickSwift`**, whose root *is* the package. Consumers depend on the mirror:
-
-```swift
-.package(url: "https://github.com/briannadoubt/FrickSwift.git", from: "0.3.0")
-```
-
-**Develop in `packages/swift` / `packages/design-swift`. Never clone or edit the FrickSwift mirror** — it is generated, publish-only output with no source of truth.
-
-### Publish both Swift products
-
-Use a clean, full checkout with your existing GitHub login and write access
-to both output repositories. Run from the Frick repository root.
-
-```sh
-VERSION=0.11.0
-git fetch --no-tags origin main "refs/tags/$VERSION:refs/tags/$VERSION"
-scripts/publish-swift.sh "$VERSION" --publish
-```
-
-The command requires the remote release tag to point at current main.
-It derives both packages from the tagged commit, checks both tags before
-writing, and pushes each branch and tag atomically without force. A partial
-run can be repeated. Conflicting tags or divergent branches require investigation.
-The default mode only verifies. Run `bash scripts/check-swift-release.sh`
-to rehearse locally with disposable repositories.
-
-CI reads public tags without mirror credentials. It waits up to five minutes
-per package for publication. For later publication, retry verification with
-`gh workflow run publish-swift.yml --ref "$VERSION"`. No mirror deploy keys
-are required. Keep credentials out of repository URLs.
+SwiftPM resolves both products from the main Frick repository. The same
+bare tag that versions the Rust crates versions the Swift package. Run
+`swift test` and `bash scripts/check-swift-consumer.sh` before release.
+After publication CI installs the exact tag from GitHub in a fresh consumer.
+Existing 0.11.x mirror tags remain available. No mirror pushes are required.
 
 ## Automatic tagging
 
