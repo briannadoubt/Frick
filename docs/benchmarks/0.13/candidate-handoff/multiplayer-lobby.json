@@ -1,0 +1,12 @@
+{
+  "ticket":"FR-538",
+  "scenario":"multiplayer-lobby",
+  "mode":"candidate-handoff",
+  "elapsedSeconds":85,
+  "passed":true,
+  "tests":["Playwright Chromium loaded three existing rooms for both original accounts","Five accounts verified readiness, reconnect, unauthorized start 403, capacity 403, host transfer, former host start 403, new host reconnect and synchronized start in same room","TypeScript noEmit","frick verify generated","cargo test","pnpm test"],
+  "interventions":[],
+  "customInfrastructure":[],
+  "assumptions":["Original owner retains invitations","All three inherited rooms included both development accounts","Legacy check verified visibility, transfer exercised in newly created room"],
+  "blockers":[]
+}

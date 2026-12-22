@@ -95,6 +95,11 @@ fn inspect_is_scoped_bounded_and_read_only() {
     );
     assert_eq!(read("stranger", "50")["records"]["items"], json!([]));
     assert!(!inspect(root, "a", "owner", "51").status.success());
+    assert_mcp_inspection(root, &read("guest", "20"));
+    assert_eq!(before, capture());
+}
+
+fn assert_mcp_inspection(root: &Path, guest: &Value) {
     use std::io::Write;
     use std::process::Stdio;
     let mut child = Command::new(env!("CARGO_BIN_EXE_frick"))
@@ -137,9 +142,8 @@ fn inspect_is_scoped_bounded_and_read_only() {
             serde_json::from_str::<Value>(line).unwrap()["result"]["structuredContent"].clone()
         })
         .collect();
-    assert_eq!(results[0], read("guest", "20"));
+    assert_eq!(&results[0], guest);
     assert_eq!(results[1]["code"], "project.denied");
     assert_eq!(results[2]["code"], "project.invalid");
     assert_eq!(results[3]["records"]["items"], json!([]));
-    assert_eq!(before, capture());
 }

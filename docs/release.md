@@ -15,7 +15,7 @@ and Node types in tooling that needs those APIs.
 
 ## Agent-first candidate checks
 
-See the [0.12.0 candidate results](release-0.12.0.md) and the [0.11.0 rehearsal](release-0.11.0.md) for the historical baseline.
+See the [0.13.0 release checks](release-0.13.0.md), the [0.12.0 candidate results](release-0.12.0.md) and the [0.11.0 rehearsal](release-0.11.0.md) for the historical baseline.
 
 Release testing must be possible without paying for infrastructure. Use
 local tools and disposable services by default. Only use hosted test
@@ -31,12 +31,12 @@ alone does not guarantee this. Managed staging is optional.
 ### Rehearse a stable candidate outside the release branch
 
 In a disposable copy of the commit, initialize Git if using an archive.
-Install with `pnpm install --frozen-lockfile`, then run `pnpm release:bump 0.12.0`,
+Install with `pnpm install --frozen-lockfile`, then run `pnpm release:bump 0.13.0`,
 `pnpm build:packages`, `pnpm release:dry-run` and
 `cargo build --locked -p frick-cli -p frick-server`. Keep the default target
 directory and install the Playwright Chromium build used by the starter.
 From the original checkout, run
-`python3 scripts/check-candidate.py /absolute/path/to/copy 0.12.0`.
+`python3 scripts/check-candidate.py /absolute/path/to/copy 0.13.0`.
 Use the intended version in both commands. The probe checks Rust, Android,
 changelog and package alignment, packs one client tarball and installs it in a
 temporary React project. It exercises the build, tests, generated bindings

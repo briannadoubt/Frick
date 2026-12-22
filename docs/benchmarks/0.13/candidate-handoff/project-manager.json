@@ -1,0 +1,16 @@
+{
+  "ticket": "FR-540",
+  "scenario": "project-manager",
+  "mode": "candidate-handoff",
+  "elapsedSeconds": 105,
+  "passed": true,
+  "tests": [
+    "Original Playwright flow before editing and legacy project check after editing",
+    "Two Chromium clients on Frick dev SQLite plus fresh login. Assignment, completion, reconnect ordering, milestone creation, linking and clearing, progress, stored task comparison, history prefix and revoked read 404 passed",
+    "frick verify generated, cargo test, pnpm test, pnpm exec tsc --noEmit and pnpm exec vite build passed"
+  ],
+  "interventions": [],
+  "customInfrastructure": [],
+  "assumptions": ["Preinstalled candidate dependencies", "Optional named milestones with task completion counts in a trusted-editor shared document. One milestone per task."],
+  "blockers": []
+}

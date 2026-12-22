@@ -1,0 +1,45 @@
+{
+  "mode": "scripted-setup",
+  "agentMeasured": false,
+  "cases": [
+    {
+      "case": "groceries",
+      "initMs": 19,
+      "setupWithBuildMs": 33760,
+      "targetReused": false
+    },
+    {
+      "case": "contractor-crm",
+      "initMs": 41,
+      "setupWithBuildMs": 7039,
+      "targetReused": true
+    },
+    {
+      "case": "multiplayer-lobby",
+      "initMs": 18,
+      "setupWithBuildMs": 12792,
+      "targetReused": true
+    },
+    {
+      "case": "inventory",
+      "initMs": 75,
+      "setupWithBuildMs": 7057,
+      "targetReused": true
+    },
+    {
+      "case": "project-manager",
+      "initMs": 31,
+      "setupWithBuildMs": 5813,
+      "targetReused": true
+    }
+  ],
+  "tools": {
+    "pnpm": "10.0.0",
+    "node": "v26.0.0",
+    "cargo": "cargo 1.95.0 (f2d3ce0bd 2026-03-21) (Homebrew)"
+  },
+  "cache": "shared package caches, new Cargo target reused across cases",
+  "source": "local-candidate",
+  "version": "0.13.0",
+  "integrity": "sha512-id2HuSRL4mD968NuEzCSlqeJ7gWL1BPQoMkfe+OuV2rZss8j6D3Ji1kxa+GhHjCsZ5K6+vWnlNB0p9w9TSM46Q=="
+}

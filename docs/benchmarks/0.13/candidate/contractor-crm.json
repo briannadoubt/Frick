@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-532",
+  "scenario": "contractor-crm",
+  "mode": "candidate",
+  "elapsedSeconds": 135,
+  "passed": true,
+  "tests": ["pnpm build", "Playwright with three distinct accounts on frick dev: customer and 12500-cent work estimate shared, accepted by editor, verified after reload and reauthentication, viewer price mutation returned HTTP 403, owner reload confirmed original amount and acceptance"],
+  "interventions": [],
+  "customInfrastructure": [],
+  "assumptions": ["Preinstalled starter and local CLI", "One shared document per customer with nested estimates", "Editors trusted for whole customer, viewer sees controls but edits rejected by server", "Third user via local signup"],
+  "blockers": []
+}

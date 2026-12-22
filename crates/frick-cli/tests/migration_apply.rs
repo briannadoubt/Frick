@@ -52,7 +52,7 @@ fn apply_checks_snapshot_and_generated_source_before_replacing_bindings() {
     schema["schemaRevision"] = json!(2);
     schema["hash"] = json!("fixture-next");
     let write = |next: &Value| {
-        fs::write(root.join("next.json"), serde_json::to_vec(next).unwrap()).unwrap()
+        fs::write(root.join("next.json"), serde_json::to_vec(next).unwrap()).unwrap();
     };
     let mut removal = schema.clone();
     removal["objects"] = json!([]);
