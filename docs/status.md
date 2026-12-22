@@ -61,7 +61,7 @@ contract stays byte/wire-compatible with the TypeScript client runtime under
   collector config. The in-process metrics snapshot remains available at
   `/_frick/inspect/metrics`; OTLP metrics export is still pending.
 - Docker Compose deployment profiles are available through
-  `frick deploy --profile compose|lightweight`, and `frick deploy image` prints
+  `frick deploy --profile compose|lightweight --dry-run`, and `frick deploy image --dry-run` prints
   the image-build plan. The compose profile wires Redpanda/Kafka platform
   events and the OTel collector around a prebuilt `FRICK_SERVER_IMAGE`; the
   lightweight profile keeps the same server shape with SQLite platform events.
@@ -80,10 +80,15 @@ contract stays byte/wire-compatible with the TypeScript client runtime under
   runs it with `cargo run -p frick-cli -- <command>`; packaging a standalone
   distributable binary remains release work. `verify`, `backup`, and `restore`
   are implemented in Rust.
-- The `frick init` scaffold produces a Rust schema project with optional TypeScript client tooling (no
-  embedded server — the backend is the Rust `frick-server` binary). The
-  canonical server image lives at `ops/deploy/server.Dockerfile` with a
-  build/run guide in `docs/docker-recipes.md`.
+- [New projects](authoring.md) can include React, SwiftUI and Android clients.
+  The standalone server image and build guide live in
+  [Docker recipes](docker-recipes.md). The [single-host deployment](operations.md#apply-and-snapshot-a-docker-host)
+  uses SQLite. Local recovery and listener replacement tests leave managed
+  services, multi-host failover and provider capacity unverified.
+- The [fresh-agent rerun](agent-benchmarks.md) reached the five case targets
+  with native subscriptions, including clean handoffs. A separate inventory
+  rerun used the native ledger and removed the last custom gateway. These
+  are warm local runs with disposable deployments.
 - `frick-server` is an embeddable library crate that also ships a standalone
   `frick-server` binary (`cargo run -p frick-server`, or the
   `ops/deploy/server.Dockerfile` image; it serves `FRICK_SCHEMA_PATH` or the

@@ -22,7 +22,7 @@ use frick_store::{RestoreError, RestoreOptions};
 use serde_json::json;
 
 use crate::argv::ParsedArgs;
-use crate::context::{context_flags_from, load_config, open_store};
+use crate::context::{database_config, open_database, target_path};
 use crate::errors::{CliError, EXIT_OK};
 use crate::output::Output;
 
@@ -41,13 +41,13 @@ pub async fn restore_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Resul
         ));
     };
 
-    let config = load_config(&context_flags_from(parsed))?;
+    let config = database_config(parsed)?;
 
     // Refuse (exit 3) unless `--confirm yes` was passed.
     if parsed.flag_str("confirm") != Some("yes") {
         return Err(CliError::refused_with(
             "`frick restore` requires --confirm yes (destructive operation)",
-            json!({ "reason": "missingConfirmation", "dbPath": config.db_path }),
+            json!({ "reason": "missingConfirmation", "dbPath": target_path(&config) }),
         ));
     }
 
@@ -57,7 +57,7 @@ pub async fn restore_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Resul
         return Err(CliError::refused_with(
             "Refusing to restore against a production-mode config without \
              FRICK_RESTORE_ALLOW_PROD=1",
-            json!({ "env": config.env.as_str(), "dbPath": config.db_path }),
+            json!({ "env": config.env.as_str(), "dbPath": target_path(&config) }),
         ));
     }
 
@@ -75,7 +75,7 @@ pub async fn restore_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Resul
         force_schema_drift: parsed.flag_truthy("force-schema-drift"),
     };
 
-    let store = open_store(&config).await?;
+    let store = open_database(&config).await?;
     let started_ms = now_ms();
     let report = store
         .restore_database_checked(lines, options, started_ms, now_ms())
@@ -109,7 +109,7 @@ pub async fn restore_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Resul
         .collect();
     out.emit(&json!({
         "ok": true,
-        "dbPath": config.db_path,
+        "dbPath": target_path(&config),
         "rowCounts": serde_json::Value::Object(row_counts),
         "skipped": skipped,
         "schemaCompatibility": {

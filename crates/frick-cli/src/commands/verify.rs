@@ -1,4 +1,5 @@
-//! `frick verify` — native drift gate for the generated codegen artifacts
+//! `frick verify generated` checks scaffold outputs.
+//! `frick verify framework` — native drift gate for the generated codegen artifacts
 //! (FR-263), replacing the TS command that shelled out to `pnpm
 //! verify:generated`.
 //!
@@ -95,10 +96,129 @@ fn checks() -> Vec<Check> {
     ]
 }
 
-/// `verifyCommand` — run the native codegen drift gate against the repo-root
-/// golden snapshots.
-pub fn verify_command(_parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {
-    verify_with_fixture_root(&repo_root(), out)
+/// Never substitute framework fixtures for an application's outputs.
+pub fn verify_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {
+    let all = parsed.flag_bool_present("all");
+    let target = parsed.positional(0).or(all.then_some("app"));
+    if let Some(suite @ ("sync" | "access" | "offline" | "recovery")) = target {
+        let root = super::project::root().ok_or_else(|| {
+            CliError::failure(
+                "verify.projectMissing",
+                "Run live checks in a generated app.",
+            )
+        })?;
+        if suite == "recovery" {
+            super::app_checks::reject_live()?;
+        }
+        check_generated(&root)?;
+        return super::app_checks::live(&root, suite, parsed.flag_str("against"), out);
+    }
+    if target == Some("readiness") {
+        return super::readiness::verify(parsed, out);
+    }
+    if parsed.flag_str("against").is_some() && !all {
+        return Err(CliError::usage("--against needs --all or verify recovery"));
+    }
+    if target == Some("app") {
+        let root = super::project::root().ok_or_else(|| {
+            CliError::failure(
+                "verify.projectMissing",
+                "Run verify app in a generated app.",
+            )
+        })?;
+        return super::app_checks::app(&root, all, parsed.flag_str("against"), out);
+    }
+    match target {
+        Some("framework") => return verify_with_fixture_root(&repo_root(), out),
+        None | Some("generated") => (),
+        _ => {
+            return Err(CliError::usage(
+                "Expected frick verify [generated|framework|app|sync|access|offline|recovery|readiness]",
+            ));
+        }
+    }
+    let cwd = std::env::current_dir().map_err(|err| verify_io(&err))?;
+    for root in cwd.ancestors() {
+        if super::schema::is_app_root(root) {
+            return verify_generated(root, out);
+        }
+        if target.is_none()
+            && root.join("crates/frick-cli/Cargo.toml").is_file()
+            && root.join("conformance/fixtures/codegen").is_dir()
+        {
+            return verify_with_fixture_root(root, out);
+        }
+        if root.join("Cargo.toml").is_file()
+            && root.join("src/main.rs").is_file()
+            && !root.ends_with("crates/frick-cli")
+        {
+            break;
+        }
+    }
+    Err(CliError::failure(
+        "verify.projectMissing",
+        "Run in a scaffolded Frick app or use frick verify framework for framework fixtures.",
+    ))
+}
+
+fn verify_io(err: &std::io::Error) -> CliError {
+    CliError::failure("verify.io", err.to_string())
+}
+
+fn verify_generated(root: &Path, out: &mut Output) -> Result<i32, CliError> {
+    check_generated(root)?;
+    out.emit(&json!({"ok": true, "command": "frick verify generated", "checked": super::schema::APP_OUTPUTS}));
+    Ok(EXIT_OK)
+}
+
+pub(super) fn check_generated(root: &Path) -> Result<(), CliError> {
+    use super::schema::APP_OUTPUTS;
+    let missing: Vec<_> = APP_OUTPUTS
+        .into_iter()
+        .filter(|file| !root.join(file).is_file())
+        .collect();
+    if !missing.is_empty() {
+        return Err(app_drift("missing", &missing));
+    }
+
+    // The scaffold writes relative to the working directory. Run it away
+    // from the user's outputs so a check cannot silently repair drift.
+    let scratch = tempfile::tempdir().map_err(|err| verify_io(&err))?;
+    let result = std::process::Command::new("cargo")
+        .args(["run", "--quiet", "--locked", "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .current_dir(scratch.path())
+        .output()
+        .map_err(|err| verify_io(&err))?;
+    if !result.status.success() {
+        return Err(CliError::failure(
+            "verify.generator",
+            format!(
+                "App generator failed ({}). Check the build locally.",
+                result.status
+            ),
+        ));
+    }
+    let mut stale = Vec::new();
+    for file in APP_OUTPUTS {
+        if std::fs::read(root.join(file)).map_err(|err| verify_io(&err))?
+            != std::fs::read(scratch.path().join(file)).map_err(|err| verify_io(&err))?
+        {
+            stale.push(file);
+        }
+    }
+    if !stale.is_empty() {
+        return Err(app_drift("stale", &stale));
+    }
+    Ok(())
+}
+
+fn app_drift(reason: &str, files: &[&str]) -> CliError {
+    CliError::failure_with(
+        "verify.generatedDrift",
+        format!("App outputs are {reason}. Run frick schema generate from the app root."),
+        json!({"reason":reason, "files":files, "remediation":{"command":"frick schema generate"}, "verify":"frick verify generated"}),
+    )
 }
 
 /// The drift gate, parameterised by the fixture root the golden snapshots are

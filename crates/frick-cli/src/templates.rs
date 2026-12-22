@@ -18,6 +18,8 @@ use serde_json::json;
 /// Template variables (`TemplateVariables` in TS).
 #[derive(Debug, Clone)]
 pub struct TemplateVariables {
+    /// Include the React starter.
+    pub react: bool,
     /// Application name (package name + schema identity).
     pub app_name: String,
     /// Default server port.
@@ -41,7 +43,7 @@ fn json_string(value: &str) -> String {
 /// `package.json` (`templates/package.json.ts`).
 #[must_use]
 pub fn render_package_json(vars: &TemplateVariables) -> String {
-    let body = json!({
+    let mut body = json!({
         "name": vars.app_name,
         "version": vars.version,
         "private": true,
@@ -49,11 +51,11 @@ pub fn render_package_json(vars: &TemplateVariables) -> String {
         "scripts": {
             "dev": "cargo run --quiet -- serve",
             "build": "cargo run --quiet && tsc",
-            "test": "cargo run --quiet && vitest run"
+            "test": "cargo run --quiet && vitest run --root . --dir tests"
         },
         "dependencies": {
-            "@fricken/core": "^0.9.0",
-            "@fricken/protocol": "^0.9.0"
+            "@fricken/core": env!("CARGO_PKG_VERSION"),
+            "@fricken/protocol": env!("CARGO_PKG_VERSION")
         },
         "devDependencies": {
             "@types/node": "^24.10.0",
@@ -62,13 +64,27 @@ pub fn render_package_json(vars: &TemplateVariables) -> String {
             "vitest": "^4.0.8"
         }
     });
+    if vars.react {
+        body["dependencies"]["@fricken/react"] = json!(env!("CARGO_PKG_VERSION"));
+        for name in ["react", "react-dom"] {
+            body["dependencies"][name] = json!("^19.2.0");
+        }
+        for name in ["@types/react", "@types/react-dom"] {
+            body["devDependencies"][name] = json!("^19.2.0");
+        }
+        body["devDependencies"]["vite"] = json!("^7.3.0");
+        body["devDependencies"]["playwright"] = json!("1.58.2");
+        body["scripts"]["web"] = json!("vite");
+        body["scripts"]["build"] = json!("cargo run --quiet && tsc && vite build");
+        body["scripts"]["test:browser"] = json!("node tests/browser.mjs");
+    }
     pretty_json(&body)
 }
 
 /// `tsconfig.json` (`templates/tsconfig.json.ts`).
 #[must_use]
-pub fn render_tsconfig_json(_vars: &TemplateVariables) -> String {
-    let body = json!({
+pub fn render_tsconfig_json(vars: &TemplateVariables) -> String {
+    let mut body = json!({
         "compilerOptions": {
             "target": "ES2022",
             "module": "ESNext",
@@ -85,6 +101,10 @@ pub fn render_tsconfig_json(_vars: &TemplateVariables) -> String {
         "include": ["src/**/*.ts"],
         "exclude": ["node_modules", "dist", "tests"]
     });
+    if vars.react {
+        body["compilerOptions"]["jsx"] = json!("react-jsx");
+        body["include"] = json!(["src/**/*.ts", "web/**/*.tsx"]);
+    }
     pretty_json(&body)
 }
 

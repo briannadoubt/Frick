@@ -4,8 +4,7 @@
 //! Ported from `apps/cli/src/context.ts`. The Rust `load_frick_config` reads an
 //! [`EnvSource`] rather than an overrides bag, so the CLI flags are layered as
 //! `FRICK_DB_PATH` / `FRICK_ENV` over the real process environment — preserving
-//! the TS precedence CLI flags > env vars > defaults. Invalid `--env` values are
-//! silently ignored (TS `context.ts:18-19`).
+//! the TS precedence CLI flags > env vars > defaults. Invalid environments fail before store access.
 
 use frick_server::config::{EnvSource, ProcessEnv};
 use frick_server::{FrickConfig, load_frick_config};
@@ -19,22 +18,15 @@ use crate::errors::CliError;
 pub struct ContextFlags {
     /// `--db-path` override (`FRICK_DB_PATH`).
     pub db_path: Option<String>,
-    /// `--env` override (`FRICK_ENV`), already validated. Invalid values are
-    /// dropped silently, matching the TS behavior.
+    /// `--env` override (`FRICK_ENV`).
     pub env: Option<String>,
 }
 
-/// Extract the shared context flags. An invalid `--env` is silently ignored.
+/// Extract the shared context flags.
 #[must_use]
 pub fn context_flags_from(parsed: &ParsedArgs) -> ContextFlags {
     let db_path = parsed.flag_str("db-path").map(ToString::to_string);
-    let env = parsed.flag_str("env").and_then(|value| {
-        if value == "development" || value == "test" || value == "production" {
-            Some(value.to_string())
-        } else {
-            None
-        }
-    });
+    let env = parsed.flag_str("env").map(ToString::to_string);
     ContextFlags { db_path, env }
 }
 
@@ -61,6 +53,18 @@ impl EnvSource for OverlayEnv {
 /// A config parse error surfaces as a `cli.config` failure (exit 1) — the TS
 /// `loadFrickConfig` throw is caught by the top-level handler the same way.
 pub fn load_config(ctx: &ContextFlags) -> Result<FrickConfig, CliError> {
+    let environment = ctx
+        .env
+        .clone()
+        .map(std::ffi::OsString::from)
+        .or_else(|| std::env::var_os("FRICK_ENV"));
+    if environment
+        .is_some_and(|e| !matches!(e.to_str(), Some("development" | "test" | "production")))
+    {
+        return Err(CliError::usage(
+            "--env or FRICK_ENV must be development, test or production",
+        ));
+    }
     let overlay = OverlayEnv {
         base: ProcessEnv,
         db_path: ctx.db_path.clone(),
@@ -82,4 +86,49 @@ pub async fn open_store(config: &FrickConfig) -> Result<FrickStore, CliError> {
     FrickStore::open(options)
         .await
         .map_err(|err| CliError::failure("cli.store", err.to_string()))
+}
+
+pub(crate) fn database_config(parsed: &ParsedArgs) -> Result<FrickConfig, CliError> {
+    let flags = context_flags_from(parsed);
+    let config = load_config(&flags)?;
+    match config.db_driver {
+        frick_server::config::DbDriver::Postgres if flags.db_path.is_some() => Err(
+            CliError::refused("Do not combine --db-path with PostgreSQL"),
+        ),
+        frick_server::config::DbDriver::Sqlite if config.database_url.is_some() => {
+            Err(CliError::refused(
+                "Unset FRICK_DATABASE_URL for SQLite or select FRICK_DB_DRIVER=postgres",
+            ))
+        }
+        _ => Ok(config),
+    }
+}
+
+pub(crate) fn target_path(config: &FrickConfig) -> &str {
+    match config.db_driver {
+        frick_server::config::DbDriver::Postgres => "postgres",
+        frick_server::config::DbDriver::Sqlite => &config.db_path,
+    }
+}
+
+pub(crate) async fn open_database(config: &FrickConfig) -> Result<FrickStore, CliError> {
+    FrickStore::open(FrickStoreOptions {
+        path: config.db_path.clone(),
+        db_driver: match config.db_driver {
+            frick_server::config::DbDriver::Postgres => frick_store::StoreDriverKind::Postgres,
+            frick_server::config::DbDriver::Sqlite => frick_store::StoreDriverKind::Sqlite,
+        },
+        database_url: config.database_url.clone(),
+        schema: Some(crate::commands::schema::active_schema()?),
+        seed: false,
+        idempotency_key_prune_interval_ms: Some(0),
+        ..Default::default()
+    })
+    .await
+    .map_err(|_| {
+        CliError::failure(
+            "cli.store",
+            "Cannot open the selected database with the active schema",
+        )
+    })
 }

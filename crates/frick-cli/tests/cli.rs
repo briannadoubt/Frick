@@ -146,30 +146,29 @@ async fn dev_redpanda_plan() {
     assert_eq!(body["ok"], true);
     assert_eq!(body["command"], "dev");
     assert_eq!(body["profile"], "redpanda");
-    assert!(
-        body["composeFile"]
-            .as_str()
-            .unwrap()
-            .contains("ops/local/redpanda.compose.yaml")
-    );
-    assert_eq!(body["env"]["FRICK_PLATFORM_EVENTS_DRIVER"], "kafka");
-    assert_eq!(
-        body["env"]["FRICK_PLATFORM_EVENTS_KAFKA_BROKERS"],
-        "127.0.0.1:19092"
-    );
-    assert_eq!(body["env"]["FRICK_OTEL_ENABLED"], "true");
-    assert_eq!(
-        body["env"]["FRICK_OTEL_EXPORTER_OTLP_ENDPOINT"],
-        "http://127.0.0.1:4318"
-    );
-    let steps: Vec<&str> = body["steps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap())
-        .collect();
-    assert!(steps.contains(&"docker compose up -d --wait redpanda otel-collector"));
+    assert_eq!(body["broker"]["platformEventsConnected"], false);
+    assert_eq!(body["env"]["FRICK_PLATFORM_EVENTS_DRIVER"], "sqlite");
     assert_eq!(body["started"], false);
+}
+
+#[tokio::test]
+async fn preview_only_commands_reject_execution() {
+    for args in [
+        &["dev"][..],
+        &["dev", "--profile", "redpanda"],
+        &["deploy"],
+        &["deploy", "--profile", "lightweight"],
+        &["deploy", "image", "--push"],
+        &["deploy", "--dry-run=false"],
+    ] {
+        let result = run_cli(args).await;
+        assert_eq!(result.exit_code, 1, "{args:?}");
+        assert!(result.stdout.is_empty());
+        let err = parse_last_json(&result.stderr);
+        assert_eq!(err["error"]["code"], "cli.unsupported");
+        assert_eq!(err["error"]["details"]["executed"], false);
+        assert_eq!(err["error"]["details"]["previewFlag"], "--dry-run");
+    }
 }
 
 #[tokio::test]
@@ -178,6 +177,8 @@ async fn dev_sqlite_plan() {
     assert_eq!(result.exit_code, 0);
     let body = parse_first_json(&result.stdout);
     assert_eq!(body["profile"], "sqlite");
+    assert_eq!(body["dryRun"], true);
+    assert_eq!(body["steps"][0], "cargo run -p frick-server");
     assert!(body.get("composeFile").is_none() || body["composeFile"].is_null());
     assert_eq!(body["env"]["FRICK_PLATFORM_EVENTS_DRIVER"], "sqlite");
 }
@@ -1149,6 +1150,20 @@ async fn init_creates_file_tree() {
     let body = parse_last_json(&result.stdout);
     assert_eq!(body["ok"], true);
     assert_eq!(body["install"]["skipped"], true);
+    assert_eq!(body["crateDeps"], "git");
+    let manifest = std::fs::read_to_string(app_dir.join("Cargo.toml")).unwrap();
+    assert!(!manifest.contains("{ path ="));
+    assert_eq!(
+        manifest
+            .matches(&format!("tag = {:?}", env!("CARGO_PKG_VERSION")))
+            .count(),
+        2
+    );
+    let package: Value =
+        serde_json::from_slice(&std::fs::read(app_dir.join("package.json")).unwrap()).unwrap();
+    for name in ["@fricken/core", "@fricken/protocol"] {
+        assert_eq!(package["dependencies"][name], env!("CARGO_PKG_VERSION"));
+    }
     let files = [
         "package.json",
         "tsconfig.json",
@@ -1315,4 +1330,466 @@ async fn unknown_command_exit_two() {
     assert_eq!(result.exit_code, 2);
     let err = parse_last_json(&result.stderr);
     assert_eq!(err["error"]["code"], "cli.unknown_command");
+}
+
+#[test]
+fn verify_app_outputs_without_rewriting_them() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("inventory");
+    let run = |dir: &std::path::Path, args: &[&str], code: i32| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_frick"))
+            .args(args)
+            .current_dir(dir)
+            .env("CARGO_NET_OFFLINE", "true")
+            .env_remove("FRICK_SCHEMA_PATH")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(if code == 0 {
+            &output.stdout
+        } else {
+            &output.stderr
+        })
+        .unwrap()
+    };
+    run(
+        tmp.path(),
+        &["init", "inventory", "--crate-deps", "path"],
+        0,
+    );
+    run(tmp.path(), &["context"], 1);
+    let nested = app.join("src");
+    std::fs::write(
+        app.join("frick.config.json"),
+        r#"{"token":"PRIVATE_SENTINEL","port":4099}"#,
+    )
+    .unwrap();
+    let info = run(&nested, &["context"], 0);
+    assert_eq!(info["exportState"], "missing");
+    assert_eq!(run(&nested, &["inspect", "app"], 0), info);
+    assert_eq!(info["services"][0]["configuredPort"], 4099);
+    assert!(!info.to_string().contains("PRIVATE_SENTINEL"));
+    assert!(!app.join("target").exists());
+    let missing = run(&app, &["verify"], 1);
+    assert_eq!(missing["error"]["details"]["reason"], "missing");
+    run(&app, &["verify", "production"], 2);
+    let blocked = run(&app, &["verify", "--all"], 1);
+    assert_eq!(blocked["error"]["code"], "verify.app");
+    assert!(
+        blocked["error"]["details"]["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "localRuntime" && c["status"] == "blocked")
+    );
+    run(&app, &["schema", "generate"], 0);
+    let info = run(&nested, &["context"], 0);
+    assert_eq!(info["schema"]["objects"][0]["name"], "Item");
+    assert_eq!(
+        run(&nested, &["schema", "check"], 0)["schemaId"],
+        info["schema"]["id"]
+    );
+    let success = run(&app.join("src"), &["verify"], 0);
+    assert_eq!(success["checked"].as_array().unwrap().len(), 5);
+    let incomplete = run(&nested, &["verify", "app"], 1);
+    assert!(
+        incomplete["error"]["details"]["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "typescript" && c["status"] == "blocked")
+    );
+    let binding = app.join("generated/typescript/bindings.ts");
+    std::fs::write(&binding, "drift").unwrap();
+    let stale = run(&app, &["verify", "generated"], 1);
+    assert_eq!(
+        stale["error"]["details"]["files"],
+        json!(["generated/typescript/bindings.ts"])
+    );
+    assert_eq!(std::fs::read_to_string(binding).unwrap(), "drift");
+    run(&app, &["scaffold", "object", "Warehouse"], 0);
+    let changed = run(&app, &["verify"], 1);
+    assert_eq!(changed["error"]["details"]["files"][0], "schema.json");
+    run(&nested, &["schema", "generate"], 0);
+    run(&app, &["verify"], 0);
+    std::fs::write(app.join("schema.json"), "PRIVATE_SENTINEL").unwrap();
+    assert_eq!(run(&nested, &["context"], 0)["exportState"], "invalid");
+}
+
+#[tokio::test]
+async fn recovery_is_structured_and_never_replays_secrets_or_confirmation() {
+    let secret = "PRIVATE_SENTINEL";
+    for (args, resource, destructive, check) in [
+        (
+            &[
+                "mcp",
+                "--endpoint",
+                "bad://PRIVATE_SENTINEL",
+                "--token",
+                secret,
+            ][..],
+            "MCP configuration",
+            false,
+            "frick mcp --print-config",
+        ),
+        (
+            &["deploy", "image", "--push"],
+            "image",
+            false,
+            "frick deploy image --dry-run",
+        ),
+        (
+            &["migrate", "up", "--env", "production"],
+            "migrations",
+            true,
+            "frick migrate status",
+        ),
+        (
+            &["restore", "--input", secret],
+            "database",
+            true,
+            "frick doctor",
+        ),
+        (&["reset"], "database", true, "frick doctor"),
+    ] {
+        let result = run_cli(args).await;
+        assert_ne!(result.exit_code, 0);
+        assert!(!result.stderr.contains(secret));
+        let err = parse_last_json(&result.stderr);
+        let recovery = &err["error"]["recovery"];
+        assert_eq!(recovery["resource"], resource);
+        assert_eq!(recovery["destructive"], destructive);
+        assert_eq!(recovery["verify"], check);
+        if destructive {
+            assert!(recovery["command"].is_null());
+        }
+    }
+}
+
+#[test]
+fn validate_before_side_effects() {
+    let dir = TempDir::new().unwrap();
+    let run = |args: &[&str], code: i32| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_frick"))
+            .args(args)
+            .current_dir(dir.path())
+            .env("FRICK_ENV", "typo")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {output:?}");
+        if code != 0 {
+            assert!(output.stdout.is_empty());
+            assert!(
+                serde_json::from_slice::<Value>(&output.stderr).unwrap()["error"]["code"]
+                    .is_string()
+            );
+        }
+    };
+    run(&["init", "app", "--help"], 0);
+    run(&["init", "app", "--install"], 1);
+    run(&["init", "app", "--no-instal"], 2);
+    run(&["init", "app", "--port"], 2);
+    run(&["init", "app", "--port", "1234", "--port", "4321"], 2);
+    run(&["reset", "--dev", "--db-path", "db", "--dry-run"], 2);
+    run(
+        &["reset", "--dev", "--db-path", "db", "--env", "devlopment"],
+        2,
+    );
+    run(&["reset", "--dev", "--db-path", "db"], 2);
+    run(&["deploy", "image", "--dry-run", "--tag", "example"], 0);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    let app = dir.path().join("app");
+    std::fs::create_dir(&app).unwrap();
+    std::fs::write(app.join("README.md"), "existing").unwrap();
+    run(&["init", "app"], 3);
+    assert!(!app.join("Cargo.toml").exists());
+    std::fs::rename(app.join("README.md"), app.join("original.md")).unwrap();
+    run(&["--json", "init", "--no-install", "app"], 0);
+    run(&["init", "app", "--install=false"], 3);
+    assert!(app.join("Cargo.toml").exists());
+    assert_eq!(
+        std::fs::read_to_string(app.join("original.md")).unwrap(),
+        "existing"
+    );
+}
+
+#[tokio::test]
+async fn capabilities_match_help_dispatch_and_sdk_surfaces() {
+    let help = parse_first_json(&run_cli(&["--help"]).await.stdout);
+    let record = parse_first_json(&run_cli(&["capabilities"]).await.stdout);
+    assert_eq!(record["cliVersion"], env!("CARGO_PKG_VERSION"));
+    let contracts = record["commands"].as_array().unwrap();
+    for spec in help["commands"].as_array().unwrap() {
+        let name = spec["name"].as_str().unwrap();
+        assert!(include_str!("../src/lib.rs").contains(&format!(r#""{name}" =>"#)));
+        assert!(contracts.iter().any(|c| c["command"] == name));
+        for action in spec["subcommands"].as_array().into_iter().flatten() {
+            assert!(
+                contracts
+                    .iter()
+                    .any(|c| c["command"] == name && c["action"] == *action)
+            );
+        }
+    }
+    for contract in contracts {
+        assert!(contract["permissions"].is_array());
+        let mut args = vec![contract["command"].as_str().unwrap()];
+        if let Some(action) = contract["action"].as_str() {
+            args.push(action);
+        }
+        args.push("--unrecognized");
+        assert_eq!(run_cli(&args).await.exit_code, 2);
+        if contract["support"] == "previewOnly" {
+            assert!(
+                contract["flags"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|f| f["name"] == "dry-run" && f["required"] == true)
+            );
+        }
+    }
+    for (sdk, source) in [
+        (
+            "swift",
+            include_str!("../../../packages/swift/Sources/FrickSwift/FrickClient.swift"),
+        ),
+        (
+            "kotlin",
+            include_str!(
+                "../../../apps/android/frick/src/main/java/dev/frick/client/FrickClient.kt"
+            ),
+        ),
+    ] {
+        assert_eq!(record["sdks"][sdk]["sharing"], "client");
+        for method in [
+            "createInvitation(",
+            "acceptInvitation(",
+            "listGrants(",
+            "revokeGrant(",
+        ] {
+            assert!(source.contains(method));
+        }
+    }
+    assert_eq!(record["sdks"]["typescript"]["sharing"], "protocolTypes");
+    assert!(
+        include_str!("../../../packages/protocol/src/sharing.ts")
+            .contains("interface FrickInvitation")
+    );
+}
+
+#[tokio::test]
+async fn bundled_examples_cover_all_topics_and_platforms() {
+    let index = parse_first_json(&run_cli(&["examples"]).await.stdout);
+    for topic in ["auth", "sharing", "offline"] {
+        let info = parse_first_json(&run_cli(&["explain", topic]).await.stdout);
+        assert!(info["verify"].is_string());
+        let all = parse_first_json(&run_cli(&["examples", topic]).await.stdout);
+        for sdk in ["typescript", "swift", "kotlin"] {
+            let result = parse_first_json(
+                &run_cli(&["examples", topic, "--platform", sdk])
+                    .await
+                    .stdout,
+            );
+            assert_eq!(result["version"], index["version"]);
+            assert!(result["code"].is_string());
+            assert_eq!(result["code"], all["examples"][sdk]);
+        }
+    }
+    assert_eq!(
+        run_cli(&["examples", "auth", "--platform", "unknown"])
+            .await
+            .exit_code,
+        2
+    );
+    assert_eq!(run_cli(&["explain", "unknown"]).await.exit_code, 2);
+}
+
+#[test]
+fn agent_refresh_preserves_custom_guidance_and_refuses_conflicts() {
+    let temp = TempDir::new().unwrap();
+    let app = temp.path().join("demo");
+    let run = |cwd: &std::path::Path, args: &[&str], status: i32| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_frick"))
+            .current_dir(cwd)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+    };
+    run(temp.path(), &["init", "demo", "--agents", "other"], 2);
+    assert!(!app.exists());
+    run(temp.path(), &["init", "demo", "--agents", "all"], 0);
+    for file in [
+        "CLAUDE.md",
+        ".cursorrules",
+        ".frick/project.json",
+        ".frick/environments.json",
+        ".frick/recipes.json",
+        ".frick/decisions.md",
+    ] {
+        assert!(app.join(file).is_file());
+    }
+    let path = app.join("AGENTS.md");
+    let custom = format!(
+        "My rules\n{}More rules\n",
+        std::fs::read_to_string(&path).unwrap()
+    );
+    std::fs::write(&path, &custom).unwrap();
+    std::fs::rename(app.join("package.json"), app.join("package.saved")).unwrap();
+    let refresh = ["agents", "refresh"];
+    run(&app.join("src"), &refresh, 0);
+    let updated = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        updated.starts_with("My rules\n")
+            && updated.ends_with("More rules\n")
+            && updated.contains("no TypeScript")
+    );
+    run(&app, &refresh, 0);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), updated);
+    let changed = updated.replace("frick context", "my command");
+    std::fs::write(&path, &changed).unwrap();
+    run(&app, &refresh, 3);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), changed);
+}
+
+#[tokio::test]
+async fn starter_validates_before_writing_and_separates_development_from_deploy() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("demo");
+    let dir = app.to_str().unwrap();
+    for invalid in [
+        &["--clients", "typescript", "--no-typescript"][..],
+        &["--features", "items,unknown"],
+        &["--storage", "bad"],
+        &["--auth", "invalid"],
+        &["--port", "0", "--features", "items,mcp"],
+    ] {
+        let args = [&["init", dir][..], invalid].concat();
+        assert_eq!(run_cli(&args).await.exit_code, 2);
+        assert!(!app.exists());
+    }
+    let result = run_cli(&[
+        "init",
+        dir,
+        "--storage",
+        "postgres",
+        "--auth",
+        "demo",
+        "--clients",
+        "none",
+        "--features",
+        "items,mcp",
+    ])
+    .await;
+    assert_eq!(result.exit_code, 0);
+    let summary = parse_first_json(&result.stdout);
+    assert!(summary["mcp"].is_object());
+    assert_eq!(summary["starter"]["clients"], json!([]));
+    assert!(!app.join("package.json").exists());
+    let deploy =
+        parse_first_json(&std::fs::read_to_string(app.join(".frick/deploy.json")).unwrap());
+    assert_eq!(deploy["environment"]["FRICK_DEMO_AUTH_ENABLED"], "false");
+    assert_eq!(deploy["environment"]["FRICK_DB_DRIVER"], "postgres");
+    assert!(
+        deploy["requiredInputs"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("FRICK_DATABASE_URL"))
+    );
+    assert!(!app.join(".frick/local").exists());
+    assert!(
+        std::fs::read_to_string(app.join(".gitignore"))
+            .unwrap()
+            .contains("/.frick/local/")
+    );
+}
+
+#[tokio::test]
+async fn react_starter_has_matching_dependencies_and_browser_check() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("webapp");
+    let result = run_cli(&["init", app.to_str().unwrap(), "--clients", "react"]).await;
+    assert_eq!(result.exit_code, 0);
+    let package: Value =
+        serde_json::from_slice(&std::fs::read(app.join("package.json")).unwrap()).unwrap();
+    assert_eq!(
+        package["dependencies"]["@fricken/react"],
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(
+        package["scripts"]["test"]
+            .as_str()
+            .unwrap()
+            .ends_with("vitest run --root . --dir tests")
+    );
+    for file in [
+        "web/index.html",
+        "web/main.tsx",
+        "web/style.css",
+        "tests/browser.mjs",
+        "vite.config.mjs",
+    ] {
+        assert!(app.join(file).is_file());
+    }
+}
+
+#[tokio::test]
+async fn swiftui_starter_wires_app_schema_and_port() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("inventory");
+    let result = run_cli(&[
+        "init",
+        app.to_str().unwrap(),
+        "--clients",
+        "swiftui",
+        "--port",
+        "45700",
+    ])
+    .await;
+    assert_eq!(result.exit_code, 0);
+    assert!(!app.join("package.json").exists());
+    for file in [
+        "ios/Sources/SharedList.swift",
+        "ios/UITests/SharedListTests.swift",
+    ] {
+        let text = std::fs::read_to_string(app.join(file)).unwrap();
+        assert!(text.contains("127.0.0.1:45700"));
+    }
+    assert!(
+        std::fs::read_to_string(app.join("ios/project.yml"))
+            .unwrap()
+            .contains("../generated/swift")
+    );
+}
+
+#[tokio::test]
+async fn multi_client_starter_produces_one_app_and_distinct_android_bindings() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("inventory");
+    let dir = app.to_str().unwrap();
+    for invalid in ["none,android", "react,typescript", "swiftui,swiftui"] {
+        assert_eq!(
+            run_cli(&["init", dir, "--clients", invalid])
+                .await
+                .exit_code,
+            2
+        );
+        assert!(!app.exists());
+    }
+    let result = run_cli(&["init", dir, "--clients", "android,react,swiftui"]).await;
+    assert_eq!(result.exit_code, 0);
+    for file in [
+        "android/build.gradle.kts",
+        "ios/project.yml",
+        "web/main.tsx",
+        "android/src/main/kotlin/MainActivity.kt",
+    ] {
+        assert!(app.join(file).is_file());
+    }
+    assert!(
+        std::fs::read_to_string(app.join("src/main.rs"))
+            .unwrap()
+            .contains("package dev.frick.starter.generated")
+    );
 }

@@ -41,7 +41,21 @@ pub struct ObjectBatchResult {
     pub version: Option<i64>,
     pub changed: bool,
 }
+/// Pins an authorization decision to the exact stored bytes (including across
+/// delete/recreate) and optionally to a still-active writer grant.
+#[derive(Clone, Default)]
+pub struct ObjectGuard {
+    pub(crate) packed: Option<Vec<u8>>,
+    pub(crate) grant: Option<(String, String)>,
+}
+impl ObjectGuard {
+    pub fn require_grant(&mut self, owner: &str, writer: &str) {
+        self.grant = Some((owner.into(), writer.into()));
+    }
+}
+
 pub(crate) struct PreparedMutation {
+    pub guard: Option<ObjectGuard>,
     pub tenant: String,
     pub kind: String,
     pub id: String,
@@ -110,6 +124,48 @@ impl FrickStore {
             .read_versioned(tenant_id, object_type, object_id, app_id)
             .await
     }
+    /// Capture the same encrypted or plaintext bytes used for authorization.
+    pub async fn read_for_write(
+        &self,
+        tenant: &str,
+        app: &str,
+        kind: &str,
+        id: &str,
+    ) -> Result<(Option<VersionedObject>, ObjectGuard), StoreError> {
+        let row=self.sql_driver().get("SELECT packed,version FROM objects WHERE app_id=? AND tenant_id=? AND object_type=? AND object_id=?", &[app.into(),tenant.into(),kind.into(),id.into()]).await?;
+        let Some(row) = row else {
+            return Ok((None, ObjectGuard::default()));
+        };
+        let packed = row
+            .blob("packed")
+            .ok_or_else(|| StoreError::driver("objects.packed missing"))?;
+        let value = self.objects().unpack_bytes(tenant, packed)?;
+        let version = row
+            .i64("version")
+            .ok_or_else(|| StoreError::driver("objects.version missing"))?;
+        Ok((
+            Some(VersionedObject { value, version }),
+            ObjectGuard {
+                packed: Some(packed.to_vec()),
+                grant: None,
+            },
+        ))
+    }
+
+    /// Commit a single pre-authorized mutation with atomic snapshot and grant checks.
+    pub async fn apply_guarded_object(
+        &self,
+        app: &str,
+        mutation: ObjectMutation,
+        writer: &str,
+        guard: ObjectGuard,
+    ) -> Result<ObjectBatchResult, StoreError> {
+        self.commit_objects(app, vec![mutation], Some(writer), Some(guard))
+            .await?
+            .pop()
+            .ok_or_else(|| StoreError::store("missing mutation result"))
+    }
+
     /// Atomic trusted-server batch, limited to 4096 records and 8 MiB packed data.
     /// This bypasses route authorization; the host MUST authorize all inputs.
     /// Duplicate keys are rejected. Preconditions apply even to LWW schemas.
@@ -120,6 +176,18 @@ impl FrickStore {
         app_id: &str,
         mutations: Vec<ObjectMutation>,
         writer_user_id: Option<&str>,
+    ) -> Result<Vec<ObjectBatchResult>, StoreError> {
+        self.commit_objects(app_id, mutations, writer_user_id, None)
+            .await
+    }
+
+    #[allow(clippy::too_many_lines)]
+    async fn commit_objects(
+        &self,
+        app_id: &str,
+        mutations: Vec<ObjectMutation>,
+        writer_user_id: Option<&str>,
+        mut guard: Option<ObjectGuard>,
     ) -> Result<Vec<ObjectBatchResult>, StoreError> {
         if app_id.is_empty() || mutations.len() > 4096 {
             return Err(StoreError::store("invalid or oversized object batch"));
@@ -204,6 +272,7 @@ impl FrickStore {
                 _ => PreparedAction::Check,
             };
             prepared.push(PreparedMutation {
+                guard: guard.take(),
                 tenant,
                 kind,
                 id,
@@ -243,6 +312,18 @@ pub(crate) fn execute_sqlite(
     for m in mutations {
         let current:Option<(String,i64)>=tx.query_row("SELECT app_id,version FROM objects WHERE tenant_id=?1 AND object_type=?2 AND object_id=?3",params![m.tenant,m.kind,m.id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(StoreError::sqlite)?;
         m.validate_current(app, current.as_ref().map(|(a, v)| (a.as_str(), *v)))?;
+        if let Some(g) = &m.guard {
+            let packed:Option<Vec<u8>>=tx.query_row("SELECT packed FROM objects WHERE tenant_id=? AND object_type=? AND object_id=?",params![m.tenant,m.kind,m.id],|r|r.get(0)).optional().map_err(StoreError::sqlite)?;
+            if packed != g.packed {
+                return Err(StoreError::ObjectAccessChanged);
+            }
+            if let Some((owner, user)) = &g.grant {
+                let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM grants WHERE tenant_id=? AND record_type=? AND record_id=? AND owner_user_id=? AND grantee_user_id=? AND permission='write' AND revoked_at IS NULL)", params![m.tenant,m.kind,m.id,owner,user],|r|r.get(0)).map_err(StoreError::sqlite)?;
+                if !active {
+                    return Err(StoreError::ObjectAccessChanged);
+                }
+            }
+        }
     }
     let now = crate::stores::blob_bytes::iso_from_epoch_ms(now);
     for m in mutations {

@@ -120,14 +120,24 @@ pub async fn doctor_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Result
     }
 
     let ok = config_check.ok && schema_check.ok && db_check.ok && migrations_check.ok;
-    out.emit(&json!({
+    let mut report = json!({
         "ok": ok,
         "env": config_env,
         "schema": schema_check.to_value(),
         "db": db_check.to_value(),
         "migrations": migrations_check.to_value(),
         "config": config_check.to_value(),
-    }));
+    });
+    if !ok {
+        let code = if config_check.ok {
+            "doctor.failed"
+        } else {
+            "cli.config"
+        };
+        report["error"] =
+            json!({"code":code, "recovery":crate::recovery::guidance("doctor", None, code)});
+    }
+    out.emit(&report);
     Ok(if ok { EXIT_OK } else { EXIT_FAILURE })
 }
 

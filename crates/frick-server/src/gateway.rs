@@ -1465,7 +1465,7 @@ async fn handle_append(
 async fn handle_object_upsert(
     hub: &Arc<GatewayHub>,
     id: u64,
-    payload: ObjectUpsertPayload,
+    mut payload: ObjectUpsertPayload,
 ) -> bool {
     let Some(principal) = active_principal_for_frame(hub, id, &payload.request_id).await else {
         return false;
@@ -1491,75 +1491,45 @@ async fn handle_object_upsert(
         return false;
     }
 
-    // Keep live object writes on the same tightening-only policy pipeline as
-    // HTTP object writes and stream appends. Without this hook stage, a client
-    // can bypass app-owned authorization simply by using ObjectUpsert over the
-    // sync socket (the normal SDK path).
-    let baseline = decide_baseline(
-        &principal,
-        Action::ObjectWrite,
-        &ResourceContext {
-            tenant_id: principal.tenant_id.clone(),
-            owner_user_id: None,
-        },
-    );
-    let decision = apply_policy_hooks(
-        baseline,
-        &PolicyInput {
-            principal: &principal,
-            action: Action::ObjectWrite,
-            resource: PolicyResource {
-                kind: "object",
-                name: Some(payload.object_type.clone()),
-                key: Some(payload.object_id.clone()),
-                event: None,
-                owner_id: None,
-                tenant_id: principal.tenant_id.clone(),
-            },
-            context: Some(&payload.value),
-        },
-        &hub.state.policy_hooks,
-    )
-    .await;
-    // Match the HTTP object-write pipeline: an active per-record write grant
-    // may relax only the two grant-relaxable denial reasons. Store failures
-    // fail closed by preserving the hook denial.
-    let decision = crate::routes::objects::relax_object_write_with_grants(
+    let app_id = connection_app_id(hub, id);
+    let merge_policy = hub.state.store.object_merge_policy(&payload.object_type);
+    let result = crate::routes::objects::upsert(
         &hub.state,
         &principal,
+        &app_id,
         &payload.object_type,
         &payload.object_id,
-        decision.clone(),
+        &mut payload.value,
+        payload.expected_version,
     )
-    .await
-    .unwrap_or(decision);
-    if let Decision::Deny {
-        reason,
-        public_message,
-    } = decision
-    {
-        release_pending_write(hub, id);
-        send_auth_nack(hub, id, &payload.request_id, reason, &public_message);
-        return false;
-    }
-
-    let merge_policy = hub.state.store.object_merge_policy(&payload.object_type);
-    let app_id = connection_app_id(hub, id);
-    let result = hub
-        .state
-        .store
-        .upsert_object_with_policy(
-            &principal.tenant_id,
-            &app_id,
-            &payload.object_type,
-            &payload.object_id,
-            &payload.value,
-            payload.expected_version,
-            Some(&principal.user_id),
-        )
-        .await;
+    .await;
     release_pending_write(hub, id);
-
+    let result = match result {
+        Err(crate::error::ServerError::Authorization { message, reason }) => {
+            let reason = match reason.as_deref() {
+                Some("ownerMismatch") => DenyReason::OwnerMismatch,
+                Some("tenantMismatch") => DenyReason::TenantMismatch,
+                Some("notMember") => DenyReason::NotMember,
+                Some("unauthenticated") => DenyReason::Unauthenticated,
+                Some("schemaIncompatible") => DenyReason::SchemaIncompatible,
+                _ => DenyReason::NotAuthorizedForResource,
+            };
+            send_auth_nack(hub, id, &payload.request_id, reason, &message);
+            return false;
+        }
+        Ok(Err(StoreError::ObjectAccessChanged)) => {
+            send_auth_nack(
+                hub,
+                id,
+                &payload.request_id,
+                DenyReason::OwnerMismatch,
+                "Object access changed",
+            );
+            return false;
+        }
+        Err(_) => Err(StoreError::store("Object authorization unavailable")),
+        Ok(result) => result,
+    };
     match result {
         Ok(upsert) => {
             send_frame(
@@ -2324,51 +2294,25 @@ impl GatewayHub {
         // they are not, only owner-mismatch grant candidates reach here and the
         // grant probe alone decides.
         let hub = Arc::clone(self);
-        let tenant_id = tenant_id.to_string();
-        let object_type = object_type.to_string();
-        let object_id = object_id.to_string();
+        let object_type = object_type.to_owned();
         let object = object.clone();
         let writer_user_id = writer_user_id.map(str::to_string);
         let owner_field_owned = owner_field.map(str::to_string);
         tokio::spawn(async move {
             let per_record_active = per_record_read_authz_active(&hub.state.store).await;
-            if has_hooks {
-                for (principal, outbound) in deferred {
-                    if subscriber_can_read_object_with_hooks(
-                        &hub.state.store,
-                        &hub.state.policy_hooks,
-                        mode,
-                        owner_field_owned.as_deref(),
-                        &principal,
-                        &object_type,
-                        &object,
-                        per_record_active,
-                        writer_user_id.as_deref(),
-                    )
-                    .await
-                    {
-                        let _ = outbound.send(Outbound::Frame(bytes.clone()));
-                    }
-                }
-                return;
-            }
-            if !per_record_active {
-                return;
-            }
             for (principal, outbound) in deferred {
-                if hub
-                    .state
-                    .store
-                    .grants()
-                    .has_active_grant_for(
-                        &tenant_id,
-                        &principal.user_id,
-                        &object_type,
-                        &object_id,
-                        "read",
-                    )
-                    .await
-                    .unwrap_or(false)
+                if subscriber_can_read_object_with_hooks(
+                    &hub.state.store,
+                    &hub.state.policy_hooks,
+                    mode,
+                    owner_field_owned.as_deref(),
+                    &principal,
+                    &object_type,
+                    &object,
+                    per_record_active,
+                    writer_user_id.as_deref(),
+                )
+                .await
                 {
                     let _ = outbound.send(Outbound::Frame(bytes.clone()));
                 }
@@ -2427,6 +2371,20 @@ impl GatewayHub {
         object_type: &str,
         object_id: &str,
     ) {
+        self.notify_object_access(tenant_id, app_id, object_type, object_id, None, false)
+            .await;
+    }
+
+    /// Re-evaluate access at delivery time and target only affected connections.
+    pub(crate) async fn notify_object_access(
+        self: &Arc<Self>,
+        tenant_id: &str,
+        app_id: &str,
+        object_type: &str,
+        object_id: &str,
+        grantee: Option<&str>,
+        accepted: bool,
+    ) {
         // If the row is gone, the delete fan-out already handles dropping it.
         let Ok(Some(object)) = self
             .state
@@ -2438,19 +2396,24 @@ impl GatewayHub {
             return;
         };
         let schema = self.schema();
-        let Ok(tombstone) =
-            pack_object_record(&schema, object_type, object_id, &Value::Map(vec![]))
-        else {
+        let payload = if accepted {
+            without_record_id(&object)
+        } else {
+            Value::Map(vec![])
+        };
+        let Ok(packed) = pack_object_record(&schema, object_type, object_id, &payload) else {
             return;
         };
         let frame = FrickFrame::Delta(DeltaPayload {
-            objects: vec![tombstone],
+            objects: vec![packed],
             events: vec![],
             cursor: now_ms(),
-            removed: Some(vec![ObjectRemoval {
-                object_type: object_type.to_string(),
-                id: object_id.to_string(),
-            }]),
+            removed: (!accepted).then(|| {
+                vec![ObjectRemoval {
+                    object_type: object_type.to_string(),
+                    id: object_id.to_string(),
+                }]
+            }),
         });
         let Ok(bytes) = encode_frame(&frame) else {
             return;
@@ -2470,7 +2433,9 @@ impl GatewayHub {
                 if !principal.is_active_cheap() || principal.tenant_id != tenant_id {
                     continue;
                 }
-                if connection.app_id != app_id {
+                if connection.app_id != app_id
+                    || grantee.is_some_and(|user| user != principal.user_id)
+                {
                     continue;
                 }
                 let matches = connection
@@ -2484,7 +2449,7 @@ impl GatewayHub {
         }
 
         for (principal, outbound) in subscribers {
-            if subscriber_can_read_object_with_hooks(
+            let visible = subscriber_can_read_object_with_hooks(
                 &self.state.store,
                 &self.state.policy_hooks,
                 mode,
@@ -2495,9 +2460,8 @@ impl GatewayHub {
                 per_record_active,
                 None,
             )
-            .await
-            {
-                // Still readable (owner / remaining grantees / unowned type).
+            .await;
+            if visible != accepted {
                 continue;
             }
             let _ = outbound.send(Outbound::Frame(bytes.clone()));

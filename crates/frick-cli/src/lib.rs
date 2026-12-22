@@ -9,13 +9,16 @@
 //! returns the exit code and the binary's `main` maps it to `process::exit`.
 
 pub mod argv;
+mod capabilities;
 pub mod commands;
 pub mod context;
 pub mod errors;
 pub mod init_templates;
 pub mod mcp_config;
+mod options;
 pub mod output;
 pub mod paths;
+mod recovery;
 mod starter_schema;
 pub mod templates;
 
@@ -33,6 +36,41 @@ struct CommandSpec {
 }
 
 const COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        name: "capabilities",
+        summary: "List installed CLI contracts, support levels and possible side effects",
+        subcommands: &[],
+    },
+    CommandSpec {
+        name: "explain",
+        summary: "Explain an SDK workflow and how to verify it",
+        subcommands: commands::examples::TOPICS,
+    },
+    CommandSpec {
+        name: "examples",
+        summary: "Read SDK examples bundled with this CLI",
+        subcommands: commands::examples::TOPICS,
+    },
+    CommandSpec {
+        name: "agents",
+        summary: "Refresh the generated section of AGENTS.md",
+        subcommands: &["refresh"],
+    },
+    CommandSpec {
+        name: "context",
+        summary: "Describe a local app without executing project code",
+        subcommands: &[],
+    },
+    CommandSpec {
+        name: "recipe",
+        summary: "Compose editable features in trusted starters",
+        subcommands: &["list", "plan", "apply"],
+    },
+    CommandSpec {
+        name: "change",
+        summary: "Plan and apply typed changes in a trusted Rust starter",
+        subcommands: &["plan", "apply"],
+    },
     CommandSpec {
         name: "schema",
         summary: "Validate, regenerate, or export the schema",
@@ -56,7 +94,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "inspect",
         summary: "Inspect runtime state from the local DB",
-        subcommands: &["server", "db", "jobs", "diagnostics"],
+        subcommands: &["app", "server", "db", "jobs", "diagnostics", "incident"],
     },
     CommandSpec {
         name: "reset",
@@ -70,8 +108,17 @@ const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "verify",
-        summary: "Drift-check the generated codegen artifacts against committed snapshots",
-        subcommands: &[],
+        summary: "Verify app builds, generated files or framework fixtures",
+        subcommands: &[
+            "app",
+            "sync",
+            "access",
+            "offline",
+            "recovery",
+            "readiness",
+            "generated",
+            "framework",
+        ],
     },
     CommandSpec {
         name: "backup",
@@ -85,13 +132,13 @@ const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "dev",
-        summary: "Print or start a local Frick runtime profile",
+        summary: "Run a starter locally, preview with --dry-run or exercise with --check",
         subcommands: &[],
     },
     CommandSpec {
         name: "deploy",
-        summary: "Print, build, or start a standard Frick deployment profile",
-        subcommands: &["image"],
+        summary: "Plan a deployment or preview an image build",
+        subcommands: &["image", "plan", "apply", "snapshot", "verify"],
     },
     CommandSpec {
         name: "init",
@@ -138,6 +185,24 @@ pub async fn run(
     stdout: &mut dyn std::io::Write,
     stderr: &mut dyn std::io::Write,
 ) -> i32 {
+    dispatch(argv, stdout, stderr, false).await
+}
+
+/// Binary entry point. Allows the foreground development supervisor to own signals.
+pub async fn run_binary(
+    argv: &[String],
+    stdout: &mut dyn std::io::Write,
+    stderr: &mut dyn std::io::Write,
+) -> i32 {
+    dispatch(argv, stdout, stderr, true).await
+}
+
+async fn dispatch(
+    argv: &[String],
+    stdout: &mut dyn std::io::Write,
+    stderr: &mut dyn std::io::Write,
+    standalone: bool,
+) -> i32 {
     let parsed = parse_args(argv);
     let mut out = Output {
         mode: resolve_output_mode(&parsed),
@@ -145,25 +210,32 @@ pub async fn run(
         stderr,
     };
 
-    let command = parsed.positionals.first().cloned();
-
-    // Top-level help: no command, `--help`, or literal `help`.
-    let Some(command) = command.filter(|c| c != "help") else {
-        out.emit(&help_record());
-        return EXIT_OK;
-    };
-    if parsed.flag_bool_present("help") {
+    let command = parsed.positional(0).unwrap_or("help").to_owned();
+    if let Err(error) = options::validate(&parsed, argv, &command) {
+        out.emit_command_error(&error, &command, parsed.positional(1));
+        return error.exit_code;
+    }
+    if command == "help" || parsed.flag_bool_present("help") {
         out.emit(&help_record());
         return EXIT_OK;
     }
-
-    // Re-parse the remainder so each handler sees its subcommand at
-    // positionals[0] (TS: argv.slice(indexOf(command) + 1)).
-    let child_index = argv.iter().position(|t| t == &command).map_or(0, |i| i + 1);
-    let child_args: Vec<String> = argv[child_index.min(argv.len())..].to_vec();
-    let child = parse_args(&child_args);
+    let mut child = parsed;
+    child.positionals.remove(0);
 
     let result: Result<i32, CliError> = match command.as_str() {
+        "capabilities" => {
+            out.emit(&capabilities::record());
+            Ok(EXIT_OK)
+        }
+        "recipe" => commands::recipes::run(&child, &mut out),
+        "change" => commands::changes::run(&child, &mut out),
+        "explain" => commands::examples::show(&child, &mut out, true),
+        "examples" => commands::examples::show(&child, &mut out, false),
+        "agents" => match child.positional(0) {
+            Some("refresh") => commands::agents::refresh(&mut out),
+            _ => Err(CliError::usage("Expected frick agents refresh")),
+        },
+        "context" => commands::project::context(&mut out),
         "schema" => commands::schema::schema_command(&child, &mut out),
         "lint" => commands::lint::lint_command(&child, &mut out),
         "migrate" => commands::migrate::migrate_command(&child, &mut out).await,
@@ -171,7 +243,7 @@ pub async fn run(
         "inspect" => commands::inspect::inspect_command(&child, &mut out).await,
         "reset" => commands::reset::reset_command(&child, &mut out).await,
         "tenants" => commands::tenants::tenants_command(&child, &mut out).await,
-        "dev" => commands::dev::dev_command(&child, &mut out),
+        "dev" => commands::dev::dev_command(&child, &mut out, standalone),
         "deploy" => commands::deploy::deploy_command(&child, &mut out),
         "init" => commands::init::init_command(&child, &mut out),
         "scaffold" => commands::scaffold::scaffold_command(&child, &mut out),
@@ -186,7 +258,7 @@ pub async fn run(
     match result {
         Ok(code) => code,
         Err(error) => {
-            out.emit_error(&error);
+            out.emit_command_error(&error, &command, child.positional(0));
             error.exit_code
         }
     }

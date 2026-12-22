@@ -100,22 +100,64 @@ impl GrantStore {
     /// `create` (grant-store.ts:64-91): insert the grant row and echo it back as
     /// a fresh (non-revoked) [`Grant`]. Column order is load-bearing.
     pub async fn create(&self, args: &CreateGrantArgs) -> Result<Grant, StoreError> {
-        self.sql
-            .run(
-                "INSERT INTO grants (\n            id, tenant_id, owner_user_id, record_type, record_id,\n            grantee_user_id, permission, created_at\n          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                &[
-                    args.id.as_str().into(),
-                    args.tenant_id.as_str().into(),
-                    args.owner_user_id.as_str().into(),
-                    args.record_type.as_str().into(),
-                    args.record_id.as_str().into(),
-                    args.grantee_user_id.as_str().into(),
-                    args.permission.as_str().into(),
-                    args.created_at.as_str().into(),
-                ],
-            )
-            .await?;
-        Ok(Grant {
+        self.create_with_limit(args, None)
+            .await?
+            .ok_or_else(|| StoreError::Store("Grant refused".into()))
+    }
+
+    /// The owner occupies one slot. Serialize admission with insertion, including
+    /// when there are no existing grants to lock. SQLite uses BEGIN IMMEDIATE.
+    pub async fn create_with_limit(
+        &self,
+        args: &CreateGrantArgs,
+        limit: Option<i64>,
+    ) -> Result<Option<Grant>, StoreError> {
+        let pg = self.sql.dialect() == crate::SqlDialect::Postgres;
+        let candidate = args.clone();
+        let inserted = self.sql.transaction(move |tx| {
+            Box::pin(async move {
+                let args = candidate;
+                if let Some(limit) = limit {
+                    if pg {
+                        tx.run("LOCK TABLE grants IN SHARE ROW EXCLUSIVE MODE", &[]).await?;
+                    }
+                    let row = tx.get(
+                        "SELECT COUNT(*) AS used FROM grants
+                         WHERE tenant_id=? AND record_type=? AND record_id=?
+                         AND owner_user_id=? AND revoked_at IS NULL",
+                        &[
+                            args.tenant_id.as_str().into(),
+                            args.record_type.as_str().into(),
+                            args.record_id.as_str().into(),
+                            args.owner_user_id.as_str().into(),
+                        ],
+                    ).await?;
+                    if row.and_then(|r| r.i64("used")).unwrap_or(i64::MAX) >= limit.saturating_sub(1) {
+                        return Ok(false);
+                    }
+                }
+                tx
+                    .run(
+                        "INSERT INTO grants (\n            id, tenant_id, owner_user_id, record_type, record_id,\n            grantee_user_id, permission, created_at\n          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        &[
+                            args.id.as_str().into(),
+                            args.tenant_id.as_str().into(),
+                            args.owner_user_id.as_str().into(),
+                            args.record_type.as_str().into(),
+                            args.record_id.as_str().into(),
+                            args.grantee_user_id.as_str().into(),
+                            args.permission.as_str().into(),
+                            args.created_at.as_str().into(),
+                        ],
+                    )
+                    .await?;
+                Ok(true)
+            })
+        }).await?;
+        if !inserted {
+            return Ok(None);
+        }
+        Ok(Some(Grant {
             id: args.id.clone(),
             tenant_id: args.tenant_id.clone(),
             owner_user_id: args.owner_user_id.clone(),
@@ -125,7 +167,7 @@ impl GrantStore {
             permission: args.permission.clone(),
             created_at: args.created_at.clone(),
             revoked_at: None,
-        })
+        }))
     }
 
     /// `getById` (grant-store.ts:93-99): one grant by `(tenant_id, id)`, or
@@ -200,6 +242,24 @@ impl GrantStore {
         Ok(Some(Grant {
             revoked_at: Some(now.to_owned()),
             ..existing
+        }))
+    }
+
+    /// Only the current owner can authorize access to an owned record.
+    pub async fn has_owner_grant(
+        &self,
+        tenant: &str,
+        user: &str,
+        kind: &str,
+        id: &str,
+        owner: &str,
+        required: &str,
+    ) -> Result<bool, StoreError> {
+        let rows=self.sql.all("SELECT permission FROM grants WHERE tenant_id=? AND grantee_user_id=? AND record_type=? AND record_id=? AND owner_user_id=? AND revoked_at IS NULL",
+          &[tenant.into(),user.into(),kind.into(),id.into(),owner.into()]).await?;
+        Ok(rows.iter().any(|r| {
+            r.text("permission")
+                .is_some_and(|v| sharing_permission_satisfies(v, required))
         }))
     }
 
@@ -344,6 +404,18 @@ mod tests {
     }
 
     // ── isEmptyAsync ─────────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn one_slot_admits_one_writer() {
+        let store = store().await;
+        let a = grant_args("a", "owner", "alice", "SharedDoc", "room", "write", NOW);
+        let b = grant_args("b", "owner", "bob", "SharedDoc", "room", "write", NOW);
+        let (x, y) = tokio::join!(
+            store.create_with_limit(&a, Some(2)),
+            store.create_with_limit(&b, Some(2))
+        );
+        assert_ne!(x.unwrap().is_some(), y.unwrap().is_some());
+    }
 
     #[tokio::test]
     async fn is_empty_async_true_until_a_row_exists_then_false_even_if_revoked() {

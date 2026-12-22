@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import {fixture} from "./recipe-sharing.check.mjs";
+import {deliveryJobs,deliver} from "../src/recipe-notifications.mjs";
+const pref={enabled:true,devices:["phone","phone"]};
+await fixture("DeliveryPreference",pref);
+const jobs=deliveryJobs(pref,"event");
+assert.equal(jobs.length,1);
+const retry=await deliver(jobs[0],pref,async()=>{throw Error("timeout")},0);
+assert.equal(retry.nextAt,1000);
+assert.equal((await deliver(retry,pref,async()=>{},1000)).state,"delivered");
+pref.enabled=false;
+assert.equal((await deliver(retry,pref,()=>assert.fail(),1000)).state,"disabled");

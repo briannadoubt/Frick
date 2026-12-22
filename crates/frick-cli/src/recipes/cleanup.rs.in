@@ -1,0 +1,25 @@
+// Call from a trusted maintenance job with a complete live set and writes paused.
+// This starter does not generate derivatives. Skip processed blobs.
+pub(crate) async fn sweep_attachments(
+    store: &frick_store::FrickStore,
+    tenant: &str,
+    app: &str,
+    live: &std::collections::HashSet<String>,
+    cutoff: &str,
+    dry_run: bool,
+) -> Result<Vec<String>, frick_store::StoreError> {
+    let blobs = store.blobs();
+    let candidates = blobs.gc_unreferenced(tenant, app, live, cutoff, true).await?;
+    let mut eligible = Vec::new();
+    for id in candidates.collectable {
+        if !id.starts_with("attachment-") || blobs.count_derivatives(&id, tenant).await? != 0 {
+            continue;
+        }
+        if !dry_run {
+            store.blob_bytes().delete(tenant, &id, app).await?;
+            blobs.delete_metadata(tenant, &id, app).await?;
+        }
+        eligible.push(id);
+    }
+    Ok(eligible)
+}

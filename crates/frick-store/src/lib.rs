@@ -54,4 +54,4 @@ pub use stores::search::{
 };
 
 mod object_batch;
-pub use object_batch::{ObjectBatchResult, ObjectMutation, VersionedObject};
+pub use object_batch::{ObjectBatchResult, ObjectGuard, ObjectMutation, VersionedObject};

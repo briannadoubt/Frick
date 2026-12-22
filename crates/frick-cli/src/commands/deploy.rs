@@ -1,10 +1,4 @@
-//! `frick deploy [image] [--profile compose|lightweight] [--dry-run]`
-//! (ported from `apps/cli/src/commands/deploy.ts`).
-//!
-//! Emits the exact plan JSON from the TS. DEVIATION: actually running
-//! `docker compose` / `docker build` / `docker push` is not wired — non-dry-run
-//! invocations emit the plan with `started`/`built`/`pushed: false`. See
-//! openIssues.
+//! Preview `frick deploy` plans with an explicit --dry-run.
 
 use serde_json::{Value, json};
 
@@ -20,6 +14,8 @@ const DEFAULT_SERVER_IMAGE: &str = "frick-server:latest";
 /// `deployCommand`.
 pub fn deploy_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {
     match parsed.positional(0) {
+        Some("plan") => super::release_plan::preview(parsed, out),
+        Some("apply" | "snapshot" | "verify") => super::release_plan::execute(parsed, out),
         Some("image") => {
             if parsed.positionals.len() > 1 {
                 return Err(CliError::usage(
@@ -31,9 +27,8 @@ pub fn deploy_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliE
         Some(action) => Err(CliError::usage(format!("Unknown deploy action: {action}"))),
         None => {
             let profile = parse_profile(parsed.flag_str("profile").unwrap_or("compose"))?;
-            let dry_run = parsed.flag_truthy("dry-run");
-            let plan = create_deploy_plan(profile, dry_run);
-            // Non-dry-run docker compose is not wired; emit the plan unchanged.
+            super::require_preview(parsed, "deploy")?;
+            let plan = create_deploy_plan(profile);
             out.emit(&plan);
             Ok(EXIT_OK)
         }
@@ -57,7 +52,7 @@ fn parse_profile(value: &str) -> Result<DeployProfile, CliError> {
     }
 }
 
-fn create_deploy_plan(profile: DeployProfile, dry_run: bool) -> Value {
+fn create_deploy_plan(profile: DeployProfile) -> Value {
     match profile {
         DeployProfile::Lightweight => {
             let compose_file = resolve_repo_path("ops/deploy/lightweight.compose.yaml");
@@ -65,7 +60,7 @@ fn create_deploy_plan(profile: DeployProfile, dry_run: bool) -> Value {
                 "ok": true,
                 "command": "deploy",
                 "profile": "lightweight",
-                "dryRun": dry_run,
+                "dryRun": true,
                 "started": false,
                 "composeFiles": [compose_file],
                 "env": {
@@ -89,7 +84,7 @@ fn create_deploy_plan(profile: DeployProfile, dry_run: bool) -> Value {
                 "ok": true,
                 "command": "deploy",
                 "profile": "compose",
-                "dryRun": dry_run,
+                "dryRun": true,
                 "started": false,
                 "composeFiles": [compose_file],
                 "env": {
@@ -116,7 +111,6 @@ fn create_deploy_plan(profile: DeployProfile, dry_run: bool) -> Value {
 }
 
 fn deploy_image_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {
-    let dry_run = parsed.flag_truthy("dry-run");
     let tag = match optional_string_flag(parsed, "tag")? {
         Some(value) => validate_image_tag(&value)?,
         None => DEFAULT_SERVER_IMAGE.to_string(),
@@ -134,6 +128,7 @@ fn deploy_image_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, Cl
         Some(value) => resolve_input_path(&value),
     };
 
+    super::require_preview(parsed, "deploy image")?;
     let mut steps = vec![format!(
         "docker build -f {} -t {} {}",
         relative_repo_path(&dockerfile),
@@ -144,14 +139,14 @@ fn deploy_image_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, Cl
         steps.push(format!("docker push {tag}"));
     }
     steps.push(format!(
-        "FRICK_SERVER_IMAGE={tag} frick deploy --profile compose"
+        "FRICK_SERVER_IMAGE={tag} frick deploy --profile compose --dry-run"
     ));
 
     let plan = json!({
         "ok": true,
         "command": "deploy",
         "action": "image",
-        "dryRun": dry_run,
+        "dryRun": true,
         "built": false,
         "pushed": false,
         "push": push,
@@ -160,7 +155,6 @@ fn deploy_image_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, Cl
         "context": context,
         "steps": steps,
     });
-    // Non-dry-run docker build/push is not wired; emit the plan unchanged.
     out.emit(&plan);
     Ok(EXIT_OK)
 }

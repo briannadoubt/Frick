@@ -161,37 +161,16 @@ The derivative **read** routes are mounted today
 
 ## Local runtime profiles
 
-`frick dev` prints the standard local runtime plan as JSON. The default
-`sqlite` profile is zero-infrastructure and uses the SQLite platform event
-pipeline:
+Run `frick dev` from a trusted generated starter. The CLI invokes the local Python 3 supervisor, runs the app generator, starts the server on loopback, validates readiness and schema identity, and verifies two accounts. It starts Vite for a React starter after `pnpm install`. The JSON receipt contains URLs and log and credential paths. Stop with Ctrl+C. Use `frick dev --check` for a one-shot check that tears down before returning. `--dry-run` previews the plan without invoking project code.
 
-```bash
-frick dev --dry-run
-```
-
-Use the Redpanda profile when you want to test the Kafka-compatible event
-pipeline locally:
-
-```bash
-frick dev --profile redpanda
-```
-
-That command starts Redpanda and a local OpenTelemetry Collector from
-`ops/local/redpanda.compose.yaml` with Docker Compose and waits for them. The
-profile binds broker access to `127.0.0.1:19092`, collector access to
-`127.0.0.1:4318`, sets `FRICK_PLATFORM_EVENTS_DRIVER=kafka`, points
-`FRICK_PLATFORM_EVENTS_KAFKA_BROKERS` and `FRICK_TEST_KAFKA_BROKERS` at the
-local broker, enables OTel export with
-`FRICK_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`, and prints the
-server/web/dashboard commands to run against it. Use `--dry-run` to inspect
-the plan without starting Docker.
+The default profile follows the starter storage setting. Override with `--profile sqlite` or `--profile postgres` for a local file or a disposable Docker database. `--profile redpanda` runs a separate Docker broker and verifies a message round trip. The server keeps its SQLite events driver. Kafka integration is unavailable and the receipt reports `platformEventsConnected: false`. Logs and credentials live in `.frick/local`. Production environments are refused. The CLI ignores inherited database URLs for these runs.
 
 ## Deployment profiles
 
-`frick deploy` prints or starts the standard Docker Compose deployment profile
-as JSON. It does not generate platform code into an app repository; the app is
-provided as a built image through `FRICK_SERVER_IMAGE` and the checked-in
-Compose files wire the Frick runtime services around it.
+`frick deploy` and `frick deploy image` require an explicit
+`--dry-run`. Without it they exit 1 with `cli.unsupported`. A successful
+preview only describes steps. It starts no services and builds or pushes
+no images. Supply a built image through `FRICK_SERVER_IMAGE`.
 
 ```bash
 frick deploy image --dry-run
@@ -224,10 +203,6 @@ and the OTel collector receives server telemetry. The emitted plan sets
 the same server/dashboard deployment shape with the SQLite platform event
 pipeline and OTel disabled. This is intended for small self-hosted installs
 and smoke environments that do not need a broker.
-
-Without `--dry-run`, the CLI runs `docker compose -f <profile> up -d --wait`
-and emits the same plan with `started` and `exitCode`. Docker output stays off
-stdout so automation can always parse the JSON record.
 
 ### Standalone image recipes (outside the monorepo)
 
@@ -1440,3 +1415,234 @@ Content-Type: application/json
   against the `FrickEmailAdapter` trait, and email-address *verification* (as
   distinct from password reset) is reserved on the router but not yet wired into
   a route.
+
+## CLI recovery guidance
+
+Match errors by `error.code`. The CLI adds `error.recovery` alongside the
+existing message and details. A failed `doctor` reports it in the JSON health
+report on stdout. Command errors use stderr. The fields are additive.
+
+- `resource` and `instruction` identify what to inspect.
+- `command` is an optional suggestion. A null value calls for manual review.
+- `destructive` flags potentially destructive requests such as database
+  restore, reset or migration. Never infer permission from a suggestion.
+- `verify` suggests a diagnostic or recheck. Preserve the original target
+  and environment separately. Suggestions never copy arguments, credentials
+  or approval flags. Preview commands prove only that a plan was produced.
+
+| Code | What to check |
+| --- | --- |
+| `schema.invalid`, `verify.generatedDrift` | Schema source and generated files |
+| `schema.generate`, `verify.generator` | Local Rust build and dependencies |
+| `cli.io`, `verify.io` | File access and storage |
+| `cli.config`, `doctor.failed` | Configuration and database checks |
+| `cli.refused`, `cli.migrate` | Target, authorization and migration status |
+| `cli.unsupported` | Supported actions and explicit previews |
+| `cli.usage`, `cli.unknown_command` | Command name and arguments |
+
+### Choosing the database for migrations and recovery
+
+The CLI uses the active schema for lint, migration revision, backup and restore.
+Set `FRICK_SCHEMA_PATH` to the deployed export outside a generated app.
+PostgreSQL requires `FRICK_DB_DRIVER=postgres` and `FRICK_DATABASE_URL`.
+The CLI reports the database as `postgres` without printing its URL. Use
+`--db-path` only with SQLite and clear any PostgreSQL URL first. Restore into
+a fresh database on the same engine. Check `skipped` is empty before promotion.
+The NDJSON dump covers framework tables, so copy external blob bytes separately.
+
+### Production preflight
+
+In a clean development shell in the trusted starter, run
+`frick verify --all --against /path/to/deployed.json > /tmp/app-checks.json`.
+For a first deployment omit `--against`. Keep the report in trusted build
+storage. It is unsigned and expires after 24 hours. Verification runs build
+scripts and uses disposable infrastructure.
+
+In a separate deployment environment run
+`frick verify readiness --evidence /tmp/app-checks.json --against /path/to/deployed.json`
+or replace the last option and path with `--initial` for the first release.
+This command checks the report, app and generated inputs, selected packages,
+and production configuration without executing the app. Set `FRICK_ENV=production`,
+`FRICK_DEMO_AUTH_ENABLED=false`, explicit HTTPS origins, a secret admin token
+of at least 32 characters, and the selected database driver with an absolute
+SQLite path or PostgreSQL URL. Missing, changed, failed and expired evidence
+blocks the preflight. Runtime probes and product-specific policy checks remain
+separate. The report covers the starter layout and framework fixtures only.
+
+### Preview a single-host deployment
+
+From the trusted starter, choose the Docker context, pinned local server image
+ID and a directory on the operator's backup mount. For example, run
+
+```sh
+frick deploy plan --target isolated --environment local --host localhost \
+  --port 8443 --image "$IMAGE_ID" --backup-dir /mnt/offhost/frick > /tmp/frick-plan.json
+```
+
+Planning reads app inputs only. It never starts Docker, resolves secrets or
+writes a plan file itself. Use a full `sha256:` image ID from the target
+daemon. Production plans require a DNS name and port 443. The plan ID binds
+the app fingerprint, schema, CLI version, image, target, TLS mode and backup
+location. A plan describes assumptions and rollback limits. It cannot confirm
+that the mount is off-host or that DNS and credentials work.
+
+### Apply and snapshot a Docker host
+
+Use Python 3.11+, a trusted Docker context and a pinned server image built
+from the matching Frick release with `ops/deploy/server.Dockerfile`. Review
+the preview, set `FRICK_ADMIN_TOKEN` through your secret manager and pass
+the reviewed plan ID explicitly.
+
+```sh
+frick deploy apply --plan /tmp/frick-plan.json --confirm "$REVIEWED_ID"
+frick deploy snapshot --plan /tmp/frick-plan.json --confirm "$REVIEWED_ID"
+```
+
+For initial production apply, add `--initial --evidence /path/to/app-checks.json`.
+Use the production preflight settings above, an origin matching the plan and
+`FRICK_DB_PATH=/var/lib/frick/app.sqlite`. The CLI creates a dedicated Docker
+network, SQLite volume, app container and Caddy proxy. Local plans publish
+only a loopback TLS port using an internal CA. Production plans require
+public DNS and ACME. The admin credential is stored in a root-only container
+file accessible to Docker administrators. Do not export that container.
+An unsuccessful apply can leave resources for inspection. Check the named
+containers and retain the data volume before cleanup. Apply refuses an
+existing deployment volume.
+
+The first archive precedes proxy exposure. Schedule subsequent snapshots
+during maintenance windows. Each stops the app, streams a restricted tar
+archive to the CLI host's backup directory, restarts the app and checks
+readiness. Mount encrypted off-host storage at that directory and monitor
+retention and free space independently. The CLI cannot establish physical
+separation. Protect archives as sensitive data. Restore into an empty volume
+and verify the checksum, SQLite integrity and authenticated reads first.
+
+### Verify a deployed starter
+
+Save the apply or snapshot JSON outside the source tree. Set
+`FRICK_CANARY_TOKEN` from a least-privileged test user that can read Item.
+Run `frick deploy verify --plan /tmp/frick-plan.json --confirm "$REVIEWED_ID" --snapshot /path/to/snapshot.json`
+from the app. It checks the running container image, backup checksum, TLS,
+readiness, applied migration count, complete exported schema and authenticated
+Item query. It does not record the token or returned objects. The receipt
+identifies the plan, image, schema and recovery archive. Migration count
+checks do not replace ledger checksum validation during upgrades.
+
+For a disposable **local** Item deployment only, run
+`python3 /path/to/Frick/scripts/check-host.py /path/to/plan.json --rehearse`
+from the generated app. The script creates a test account and row, measures
+the snapshot maintenance window, verifies login and the release receipt,
+and restores to a new isolated volume. A candidate with a missing schema must
+fail. Set `FRICK_TEST_ROLLBACK_IMAGE` to a trusted local image ID
+(`sha256:…`) to test a distinct previous image. By default the drill reuses
+the current image. The selected image must authenticate and read the restored
+row. Readiness probes wait 50 ms between attempts. The successful samples
+around failed probes bound the observed interruption. A null bound means
+no failure was sampled. Recovery timing starts at container startup after
+archive extraction and ends after the authenticated read.
+The original volume stays in place. The script removes its isolated restore
+volume. The test measures local recovery and does not exercise a provider
+cutover.
+
+### Local scale rehearsal
+
+Run `cargo test -p frick-server --test local_scale`. This test opens two
+loopback listeners on one disposable SQLite store. A synthetic queue of 24
+requests with a test target of eight per listener brings up a third. It
+removes one listener, exercises the survivors, adds a replacement and
+retires another. It checks 40 authenticated writes, observed cluster traffic
+and platform-event deduplication after restart. These are test inputs. They
+do not establish capacity or safe production thresholds. The in-process
+coordination channel cannot span hosts. This exercise does not certify an
+external broker, autoscaler, managed database or multi-host cutover.
+
+### Diagnose a recorded incident
+
+Save a sanitized report as `incident.json`. Each entry needs an exact tenant
+and trace match. Add evidence from your own telemetry where the server
+snapshot lacks these fields. Remove credentials and personal data before
+passing any report to an agent.
+
+```json
+{"recentErrors":[{"tenantId":"demo","context":{"traceId":"request-7","status":403,"failedJobs":1}}]}
+```
+
+```sh
+frick inspect incident --input incident.json --tenant-id demo --trace-id request-7
+```
+
+The read-only project MCP tool `frick_incident` accepts the same JSON object
+as `report`, plus `tenantId` and `traceId`. Both paths return a match count,
+whether a mutation ID was present and fixed findings with suggested next
+steps. The example returns `access.denied` and `worker.failed`. A successful
+command means analysis ran. A `missing` or `inconclusive` result gives no
+assurance of service health.
+
+The analyzer flags HTTP status 401 or 403, a deny policy, a client revision
+below the minimum, disconnected clients, failed or dead-lettered jobs,
+lag of at least 5,000 ms and utilization of at least 85%. These are local
+triage thresholds. Check sustained pressure and provider costs before
+scaling. The analyzer never contacts external services or replays jobs. Pass
+`--alert-file /private/new-file.json` to CLI incident inspection to deliver
+only the redacted findings when the state is `attention`. Existing files
+are never replaced. The operator must arrange pickup and retention.
+
+Use `cargo test -p frick-cli --test local_alerts` for a real worker failure
+and local file delivery. Add `--alerts` to the local cluster drill to hold
+eight consumer slots for five seconds, issue a lag and utilization alert
+and check that every consumer catches up. This measures the bounded client
+pool. Provider CPU, production throughput and external paging are separate.
+
+Run `python3 scripts/check-incidents.py` with the candidate CLI on PATH to
+exercise a temporary migrated SQLite store. The drill inserts synthetic
+DevTools events and checks their path through diagnostics, CLI analysis and
+read-only project MCP. It tests redaction, tenant and trace filters, all six
+findings and the below-threshold case. Emission by deployed workers and
+delivery to an external alert destination require separate evidence.
+
+| Finding | First response | Cost to consider |
+|---|---|---|
+| Access denied or outdated client | Check policy and the minimum supported revision before retrying. | Retrying a permanent denial adds request and log volume. |
+| Disconnected or lagging | Check connectivity and the last acknowledged cursor. Limit concurrent replays. | Replayed bytes add egress and storage reads. |
+| Failed worker | Check idempotency and isolate a single failed job before replay. | Duplicate external calls can incur charges even when database writes deduplicate. |
+| High utilization | Check queue depth, CPU and the database connection pool over a sustained interval. | A third identical replica increases compute for two replicas by 50% while active. Check database limits before adding it. |
+
+For a rehearsal, calculate incremental cost as additional replica-hours
+times the hourly rate, plus additional storage, operations, log ingestion
+and egress at their respective rates. For example, one extra replica for
+15 minutes consumes 0.25 replica-hours before billing increments. Use your
+provider's actual rates. These thresholds trigger investigation only.
+
+### Local PostgreSQL process loss
+
+With a dedicated local Unix-socket Docker context selected via
+`DOCKER_CONTEXT`, unset `DOCKER_HOST` and put the matching CLI and server
+on PATH. Run `python3 scripts/check-local-cluster.py "$PWD/crates"` from
+the checkout. It starts a temporary PostgreSQL container and two separate
+loopback servers, sends 24 writes with up to eight in flight, kills one server,
+sends eight more through the survivor and another eight after replacement.
+Both processes must return exactly the 40 expected rows using the original
+session. This verifies shared REST persistence on one host. It does not
+exercise cross-process WebSocket fanout, host loss or automatic scaling.
+
+### Runtime incident evidence
+
+Authenticated conditional mutation preflight failures record `mutation.failed`
+under the caller's tenant. Use the error's `requestId` as the incident trace.
+The React shared hook sends its numeric schema revision and surfaces the
+request ID on failed requests. The client revision is diagnostic input only.
+Failed worker attempts record `job.failed` with trace `job-<numeric job id>`,
+attempt count and retry eligibility. Look up worker attempts separately from
+HTTP requests. These events omit payloads, credentials, handler messages and
+object IDs. They use the bounded DevTools feed, so export evidence promptly.
+
+### Disposable process replacement
+
+Run `python3 scripts/check-local-cluster.py /absolute/path/to/crates` with
+matching binaries on PATH and a dedicated local Docker context. Two processes
+share PostgreSQL. The probe kills one, resumes the event cursor on its
+replacement, starts another during a write burst and retires the remaining
+original. It expects 72 distinct objects, three sequential events and no
+duplicate append on replay through another process. This covers durable
+stream recovery. Cross-host WebSocket fanout and provider autoscaling
+require separate evidence.

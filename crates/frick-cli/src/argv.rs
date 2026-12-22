@@ -6,7 +6,7 @@
 //!   - `--flag value` → `"value"` only if `value` doesn't start with `--`
 //!   - anything not starting with `--` is a positional.
 //!
-//! No flag schema, no single-dash short flags. `requireBoolean` treats the
+//! Boolean options leave the following positional intact. `requireBoolean` treats the
 //! string values `"false"`, `"0"`, `"no"` as false; any other string truthy.
 
 use std::collections::BTreeMap;
@@ -53,6 +53,7 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
         let next = args.get(i + 1);
         if let Some(next) = next
             && !next.starts_with("--")
+            && !crate::options::boolean(body)
         {
             flags.insert(body.to_string(), FlagValue::Str(next.clone()));
             i += 2;

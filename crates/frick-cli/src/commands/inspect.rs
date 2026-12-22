@@ -1,4 +1,4 @@
-//! `frick inspect server|db|jobs|diagnostics`
+//! `frick inspect server|db|jobs|diagnostics|incident`
 //! (ported from `apps/cli/src/commands/inspect.ts`).
 //!
 //! Mirrors the `/_frick/inspect/*` routes but driven from the local DB. No HTTP.
@@ -25,6 +25,8 @@ use crate::output::Output;
 /// `inspectCommand`.
 pub async fn inspect_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Result<i32, CliError> {
     match parsed.positional(0) {
+        Some("app") => super::project::context(out),
+        Some("incident") => super::incident::inspect(parsed, out),
         Some("server") => inspect_server(parsed, out).await,
         Some("db") => inspect_db(parsed, out).await,
         Some("jobs") => inspect_jobs(parsed, out).await,
@@ -34,7 +36,7 @@ pub async fn inspect_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Resul
                 "Unknown inspect subcommand: {}",
                 other.unwrap_or("<missing>")
             ),
-            json!({ "expected": ["server", "db", "jobs", "diagnostics"] }),
+            json!({ "expected": ["app","server", "db", "jobs", "diagnostics", "incident"] }),
         )),
     }
 }

@@ -7,6 +7,52 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+## 0.11.0 — 2026-12-22
+
+### Build an app
+
+- Shared ledgers support authenticated credits, transfers and withdrawals with server-side history and balance checks.
+- React starters include a private notes example and a live shared document hook with conditional updates, member limits and transferable leader controls.
+- Newly accepted records appear in matching live subscriptions without a refresh.
+- Discover command contracts, permissions and support levels with `frick capabilities`. Use `context`, `inspect app`, `examples` and `explain` offline. Schema generation and validation resolve the app from nested directories.
+- Select React, SwiftUI and Android shared-list starters with `frick init --clients react,swiftui,android`. Starters persist project choices, include sign-in and ship with client tests. Use `--agents` to include guidance and `frick agents refresh` to update it with conflict checks.
+- Pin matching Git and npm releases independently of the app version. Use `--crate-deps path` for a framework checkout. Release bumps include the Rust workspace and lockfile.
+- Run supervised local services with `frick dev` and preflight with `--check`. Exercise isolated accounts with SQLite or disposable PostgreSQL. The Redpanda probe checks the broker separately.
+- Plan and confirm typed changes to objects, relationships, indexes, stream events and scheduled jobs. Apply checks for stale inputs and restores replaced files on write errors. Job handlers require registration.
+- Compose editable recipes for workspaces, lists, conversations, attachments, feeds, notifications, profiles and audit history with sharing helpers.
+- Use `frick mcp --project` for discovery. Opt into project writes for changes, generation and disposable migrations. Local server controls and denial checks have separate permission.
+- Rehearse SQLite backup and restore in the disposable MCP session with separate permissions and a redacted activity history.
+
+### Verify and deploy
+
+- Project MCP can apply or snapshot an operator-approved local Docker plan once per scope. Inspect redacted sandbox status and keep an optional durable audit journal.
+- Correlate failed conditional mutations with client revisions and worker failures with job IDs. Deliver incident findings to a new private file with `--alert-file`.
+- Run `frick verify app` or `frick verify --all` for per-check evidence. Exercise two-session sync, restart persistence, tenant isolation, sharing, offline conflicts, retries and convergence. Web test discovery stays inside the app test directory.
+- Rehearse schema upgrades and restores with `frick verify recovery --against <export>`. Check recent app evidence and production configuration with `frick verify readiness`.
+- Preview a pinned SQLite Docker host with `frick deploy plan`. Confirm initial deployment with TLS, persistent storage and offline snapshots. Use `frick deploy verify` for an HTTPS, image, schema, migration, authenticated read and archive receipt.
+- Diagnose sanitized local reports with `frick inspect incident` or project MCP.
+
+### Compatibility and fixes
+
+- React verification builds in a temporary directory to preserve source fingerprints and existing web bundles.
+- Enforce owner and active grant checks for owner-scoped HTTP and WebSocket writes, including replacement, deletion and invitation issuance. Backfill legacy missing owners before editing. Concurrent guarded writes can return a conflict. Reload before retrying.
+
+- Inside a scaffold, `frick verify` checks generated app files. Use `frick verify framework` for framework snapshots. Unknown targets fail.
+- Legacy `deploy` and `deploy image` previews require `--dry-run`. Unsupported execution exits 1 with `cli.unsupported`.
+- The CLI rejects unknown options, duplicate flags and invalid database environments. Initialization checks conflicts before writing and refuses explicit installation requests.
+- Errors include structured recovery guidance. Invalid MCP endpoints and generator failures omit endpoint values and raw build logs.
+- Fixed app schema selection for lint and recovery, plus PostgreSQL migration, backup and restore handling.
+
+### Upgrade from 0.10.x
+
+- Pin the CLI, server, Rust Git dependencies, npm packages and native SDKs to
+  `0.11.0` together. The 0.10.1 maintenance tag retained Rust version 0.10.0.
+- Keep your app version independent. Export the deployed schema before updating,
+  then run `frick verify --all --against <previous-export>` in a clean local
+  environment. Review compatibility findings before applying migrations.
+- Recheck sharing policies with two accounts. Revoked collaborators must lose
+  write access as well as reads.
+
 ## 0.10.1 — 2026-12-22
 
 - Release maintenance; no runtime or API changes.

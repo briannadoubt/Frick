@@ -10,7 +10,7 @@ async fn main() {
     // would prevent that thread from flushing even the first response.
     let mut stdout = io::stdout();
     let mut stderr = io::stderr();
-    let code = frick_cli::run(&argv, &mut stdout, &mut stderr).await;
+    let code = frick_cli::run_binary(&argv, &mut stdout, &mut stderr).await;
     let _ = stdout.flush();
     let _ = stderr.flush();
     std::process::exit(code);

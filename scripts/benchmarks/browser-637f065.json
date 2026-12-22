@@ -1,0 +1,40 @@
+{
+  "mode": "scripted-browser",
+  "cases": [
+    {
+      "case": "groceries",
+      "status": "passed",
+      "installSeconds": 0.618,
+      "readySeconds": 3.428,
+      "syncSeconds": 6.078
+    },
+    {
+      "case": "contractor-crm",
+      "status": "passed",
+      "installSeconds": 0.584,
+      "readySeconds": 2.738,
+      "syncSeconds": 4.905
+    },
+    {
+      "case": "multiplayer-lobby",
+      "status": "passed",
+      "installSeconds": 0.571,
+      "readySeconds": 2.852,
+      "syncSeconds": 5.226
+    },
+    {
+      "case": "inventory",
+      "status": "passed",
+      "installSeconds": 0.567,
+      "readySeconds": 2.914,
+      "syncSeconds": 5.069
+    },
+    {
+      "case": "project-manager",
+      "status": "passed",
+      "installSeconds": 0.562,
+      "readySeconds": 2.7,
+      "syncSeconds": 4.894
+    }
+  ]
+}

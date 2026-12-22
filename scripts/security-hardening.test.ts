@@ -91,13 +91,14 @@ describe("release hardening", () => {
     expect(publishAndroid).toContain('"${GITHUB_REF_NAME}" != "${frickVersion}"');
   });
 
-  test("Swift mirror publishes on the bare tag via an SSH deploy key (no PAT)", () => {
+  test("Swift CI verifies both mirror tags without write credentials", () => {
     const publishSwift = read(".github/workflows/publish-swift.yml");
     expect(publishSwift).toContain("if: ${{ startsWith(github.ref, 'refs/tags/') }}");
     expect(publishSwift).toContain("'[0-9]+.[0-9]+.[0-9]+'");
-    expect(publishSwift).toContain("SWIFT_MIRROR_DEPLOY_KEY");
-    expect(publishSwift).toContain("git@github.com:briannadoubt/FrickSwift.git");
-    // The PAT-based mirror auth is gone.
+    expect(publishSwift).toContain("contents: read");
+    expect(publishSwift).toContain("--verify");
+    expect(publishSwift).not.toContain("--publish");
+    expect(publishSwift).not.toContain("secrets.");
     expect(publishSwift).not.toContain("SWIFT_MIRROR_TOKEN");
     expect(publishSwift).not.toContain("x-access-token");
   });

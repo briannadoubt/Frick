@@ -1,0 +1,32 @@
+
+pub struct JOBNAME;
+
+impl JobHandler for JOBNAME {
+    fn handle<'a>(&'a self, _ctx: JobContext<'a>) -> JobHandlerFuture<'a> {
+        Box::pin(async { Err(JobError::fatal("handler.unconfigured", "Implement JOBNAME before registration")) })
+    }
+}
+
+impl JOBNAME {
+    pub const INTERVAL_MS: i64 = INTERVAL;
+
+    pub fn register(registry: &mut JobHandlerRegistry, targets: Arc<dyn RecurringTargets>)
+        -> Result<RecurringJob, DuplicateJobHandlerError> {
+        registry.register("JOBNAME", Arc::new(Self))?;
+        Ok(RecurringJob {
+            name: "JOBNAME".into(), job_type: "JOBNAME".into(),
+            interval_ms: Self::INTERVAL_MS, resolve_targets: targets,
+        })
+    }
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[test]
+fn test_JOBNAME() {
+    let mut registry = JobHandlerRegistry::new();
+    registry.register("JOBNAME", Arc::new(JOBNAME)).unwrap();
+    assert!(registry.contains("JOBNAME"));
+    assert!(registry.register("JOBNAME", Arc::new(JOBNAME)).is_err());
+    const { assert!(JOBNAME::INTERVAL_MS >= 60_000); }
+}

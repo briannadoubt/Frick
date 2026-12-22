@@ -22,7 +22,7 @@ Build it from the repository root (the default `frick deploy image` context):
 ```bash
 docker build -f ops/deploy/server.Dockerfile -t frick-server:latest .
 # or:
-frick deploy image            # builds with the same dockerfile + context
+frick deploy image --dry-run  # preview only
 ```
 
 Run it:

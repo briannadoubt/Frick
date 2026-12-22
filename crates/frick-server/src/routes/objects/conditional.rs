@@ -177,7 +177,7 @@ async fn prepare(
     kind: &str,
     id: &str,
     change: Change,
-) -> Result<ObjectMutation, ServerError> {
+) -> Result<(ObjectMutation, Option<frick_store::ObjectGuard>), ServerError> {
     let schema = state
         .apps
         .get(active.resolved_id())
@@ -222,7 +222,7 @@ async fn prepare(
             reason: Some("ownerMismatch".into()),
         });
     }
-    let value = match change {
+    let mut value = match change {
         Change::Create { fields } => Some(create_value(state, principal, owner_field, fields)?),
         Change::Update { fields, .. } => Some(merge(current.as_ref(), fields)?),
         Change::Delete { .. } => None,
@@ -243,25 +243,63 @@ async fn prepare(
             }
         }
     }
-    write_decision(state, principal, kind, id, value.as_ref()).await?;
+    let guard = write_decision(state, principal, active.app_id(), kind, id, value.as_mut())
+        .await?
+        .map(|(g, _)| g);
     let tenant_id = principal.tenant_id.clone();
     let object_type = kind.to_owned();
     let object_id = id.to_owned();
-    Ok(match value {
-        Some(value) => ObjectMutation::Upsert {
-            tenant_id,
-            object_type,
-            object_id,
-            expected_version,
-            value,
+    Ok((
+        match value {
+            Some(value) => ObjectMutation::Upsert {
+                tenant_id,
+                object_type,
+                object_id,
+                expected_version,
+                value,
+            },
+            None => ObjectMutation::Delete {
+                tenant_id,
+                object_type,
+                object_id,
+                expected_version,
+            },
         },
-        None => ObjectMutation::Delete {
-            tenant_id,
-            object_type,
-            object_id,
-            expected_version,
-        },
-    })
+        guard,
+    ))
+}
+
+async fn record_failure(
+    state: &AppState,
+    active: &ActiveApp,
+    principal: &Principal,
+    headers: &HeaderMap,
+    request_id: &str,
+    status: StatusCode,
+) {
+    let client = headers
+        .get("x-frick-client-revision")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u32>().ok());
+    let schema = state
+        .apps
+        .get(active.resolved_id())
+        .map_or(&state.schema, |app| &app.schema);
+    let fields = json!({"traceId":request_id,"mutationId":request_id,"status":status.as_u16(),
+                "clientRevision":client,"minimumClientRevision":schema.minimum_client_revision});
+    state
+        .store
+        .devtools_events()
+        .record(
+            &frick_store::DevToolsEventInput {
+                kind: "mutation.failed".into(),
+                tenant_id: Some(principal.tenant_id.clone()),
+                occurred_at: None,
+                fields_json: Some(fields.to_string()),
+            },
+            crate::routes::now_ms(),
+        )
+        .await;
 }
 
 pub(super) async fn mutate(
@@ -280,15 +318,35 @@ pub(super) async fn mutate(
         Ok(change) => change,
         Err(e) => return respond_error(&invalid(&e.to_string()), &request_id),
     };
-    let mutation = match prepare(&state, &active, &principal, &kind, &id, change).await {
+    let (mutation, guard) = match prepare(&state, &active, &principal, &kind, &id, change).await {
         Ok(m) => m,
-        Err(e) => return respond_error(&e, &request_id),
+        Err(e) => {
+            let response = respond_error(&e, &request_id);
+            record_failure(
+                &state,
+                &active,
+                &principal,
+                &headers,
+                &request_id,
+                response.status(),
+            )
+            .await;
+            return response;
+        }
     };
-    match state
-        .store
-        .apply_object_batch(active.app_id(), vec![mutation], Some(&principal.user_id))
-        .await
-    {
+    let result = if let Some(guard) = guard {
+        state
+            .store
+            .apply_guarded_object(active.app_id(), mutation, &principal.user_id, guard)
+            .await
+            .map(|r| vec![r])
+    } else {
+        state
+            .store
+            .apply_object_batch(active.app_id(), vec![mutation], Some(&principal.user_id))
+            .await
+    };
+    match result {
         Ok(results) => {
             let Some(result) = results.first() else {
                 return respond_error(&ServerError::Internal, &request_id);

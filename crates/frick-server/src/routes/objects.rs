@@ -2,6 +2,7 @@
 //! list, optimistic-concurrency upsert, and idempotent delete.
 
 mod conditional;
+mod ledger;
 
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -10,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use frick_protocol::schema::FrickObjectMergePolicy;
 use frick_protocol::{FrickErrorCode, FrickErrorEnvelope, Value};
-use frick_store::StoreError;
+use frick_store::{ObjectGuard, ObjectMutation, StoreError, stores::object::ObjectUpsertResult};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -136,16 +137,10 @@ async fn write_object(
         Err(error) => return respond_error(&error, &request_id),
     };
 
-    let value = match parse_body_value(&body) {
+    let mut value = match parse_body_value(&body) {
         Ok(value) => value,
         Err(error) => return respond_error(&error, &request_id),
     };
-
-    if let Err(error) =
-        write_decision(&state, &principal, &object_type, &object_id, Some(&value)).await
-    {
-        return respond_error(&error, &request_id);
-    }
 
     let merge_policy = state.store.object_merge_policy(&object_type);
     let expected_version = match parse_if_match(&headers) {
@@ -153,19 +148,21 @@ async fn write_object(
         Err(error) => return respond_error(&error, &request_id),
     };
 
-    match state
-        .store
-        .upsert_object_with_policy(
-            &principal.tenant_id,
-            active.app_id(),
-            &object_type,
-            &object_id,
-            &value,
-            expected_version,
-            Some(&principal.user_id),
-        )
-        .await
+    let result = match upsert(
+        &state,
+        &principal,
+        active.app_id(),
+        &object_type,
+        &object_id,
+        &mut value,
+        expected_version,
+    )
+    .await
     {
+        Ok(result) => result,
+        Err(error) => return respond_error(&error, &request_id),
+    };
+    match result {
         Ok(result) => {
             // The written object echoes the record id plus the body minus its
             // envelope id (`{ id, ...withoutEnvelopeId(value) }`).
@@ -221,20 +218,47 @@ async fn delete_object(
         Err(error) => return respond_error(&error, &request_id),
     };
 
-    if let Err(error) = write_decision(&state, &principal, &object_type, &object_id, None).await {
-        return respond_error(&error, &request_id);
-    }
-
-    match state
-        .store
-        .delete_object(
-            &principal.tenant_id,
-            &object_type,
-            &object_id,
-            active.app_id(),
-        )
-        .await
+    let check = match write_decision(
+        &state,
+        &principal,
+        active.app_id(),
+        &object_type,
+        &object_id,
+        None,
+    )
+    .await
     {
+        Ok(check) => check,
+        Err(e) => return respond_error(&e, &request_id),
+    };
+    let result = if let Some((guard, expected_version)) = check {
+        state
+            .store
+            .apply_guarded_object(
+                active.app_id(),
+                ObjectMutation::Delete {
+                    tenant_id: principal.tenant_id.clone(),
+                    object_type,
+                    object_id,
+                    expected_version,
+                },
+                &principal.user_id,
+                guard,
+            )
+            .await
+            .map(|r| r.changed)
+    } else {
+        state
+            .store
+            .delete_object(
+                &principal.tenant_id,
+                &object_type,
+                &object_id,
+                active.app_id(),
+            )
+            .await
+    };
+    match result {
         Ok(existed) => axum::Json(json!({
             "schemaHash": state.schema.hash,
             "existed": existed,
@@ -244,18 +268,194 @@ async fn delete_object(
     }
 }
 
-/// The object write decision (`assertCanWriteObject`): the `object.write`
-/// baseline (cross-tenant denied; in-tenant allowed since no object owner is
-/// recorded at the baseline) followed by grant relaxation. App policy hooks are
-/// FR-245 and not wired here, so the baseline + grant relaxation are the whole
-/// pipeline.
+fn check_shared_transition(
+    old: Option<&Value>,
+    next: Option<&Value>,
+    owner: &str,
+    user: &str,
+) -> Result<(), ServerError> {
+    let Some(next) = next else {
+        return if user == owner {
+            Ok(())
+        } else {
+            Err(owner_denied())
+        };
+    };
+    for key in [
+        "leaderUserId",
+        "leaderState",
+        "memberLimit",
+        "ledgerAccounts",
+        "content",
+    ] {
+        if next
+            .as_map()
+            .is_none_or(|m| m.iter().filter(|(k, _)| k.as_str() == Some(key)).count() > 1)
+        {
+            return Err(owner_denied());
+        }
+    }
+    ledger::check(old, next, owner, user)?;
+    let get = |k| super::map_get(next, k);
+    let leader = get("leaderUserId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(owner_denied)?;
+    if get("memberLimit").is_some_and(|v| v.as_i64().is_none_or(|n| n < 1)) {
+        return Err(owner_denied());
+    }
+    if let Some(old) = old {
+        let current = super::map_get(old, "leaderUserId")
+            .and_then(Value::as_str)
+            .ok_or_else(owner_denied)?;
+        if get("memberLimit") != super::map_get(old, "memberLimit")
+            || (user != current
+                && (leader != current || get("leaderState") != super::map_get(old, "leaderState")))
+        {
+            return Err(owner_denied());
+        }
+    } else if leader != owner {
+        return Err(owner_denied());
+    }
+    Ok(())
+}
+
+fn owner_denied() -> ServerError {
+    ServerError::Authorization {
+        message: "Object owner or current write grant required".into(),
+        reason: Some("ownerMismatch".into()),
+    }
+}
+
+/// Share the complete write pipeline between the REST and live SDK transports.
+pub(crate) async fn upsert(
+    state: &AppState,
+    principal: &Principal,
+    app: &str,
+    kind: &str,
+    id: &str,
+    value: &mut Value,
+    expected: Option<i64>,
+) -> Result<Result<ObjectUpsertResult, StoreError>, ServerError> {
+    let Some((guard, current)) =
+        write_decision(state, principal, app, kind, id, Some(value)).await?
+    else {
+        return Ok(state
+            .store
+            .upsert_object_with_policy(
+                &principal.tenant_id,
+                app,
+                kind,
+                id,
+                value,
+                expected,
+                Some(&principal.user_id),
+            )
+            .await);
+    };
+    let expected_version =
+        if state.store.object_merge_policy(kind) == FrickObjectMergePolicy::VersionPrecondition {
+            if current.is_none() && expected == Some(0) {
+                None
+            } else {
+                expected
+            }
+        } else {
+            current
+        };
+    let mutation = ObjectMutation::Upsert {
+        tenant_id: principal.tenant_id.clone(),
+        object_type: kind.into(),
+        object_id: id.into(),
+        expected_version,
+        value: value.clone(),
+    };
+    Ok(state
+        .store
+        .apply_guarded_object(app, mutation, &principal.user_id, guard)
+        .await
+        .map(|r| ObjectUpsertResult {
+            created: r.previous_version.is_none(),
+            previous_version: r.previous_version.unwrap_or(0),
+            next_version: r.version.unwrap_or_default(),
+        }))
+}
+
 async fn write_decision(
     state: &AppState,
     principal: &Principal,
+    app: &str,
     object_type: &str,
     object_id: &str,
-    value: Option<&Value>,
-) -> Result<(), ServerError> {
+    mut value: Option<&mut Value>,
+) -> Result<Option<(ObjectGuard, Option<i64>)>, ServerError> {
+    let schema = state.apps.get(app).map_or(&state.schema, |a| &a.schema);
+    let mut guarded = None;
+    let mut owner = None;
+    if state.config.object_visibility_mode
+        == crate::object_visibility::ObjectVisibilityMode::OwnerScoped
+        && let Some(field) = owner_field_for_type(schema, object_type)
+    {
+        let (row, mut guard) = state
+            .store
+            .read_for_write(&principal.tenant_id, app, object_type, object_id)
+            .await
+            .map_err(|_| ServerError::Internal)?;
+        let stored = if let Some(old) = &row {
+            super::map_get(&old.value, field)
+                .and_then(Value::as_str)
+                .filter(|x| !x.is_empty())
+                .ok_or_else(owner_denied)?
+        } else {
+            &principal.user_id
+        };
+        if stored != principal.user_id && !principal.is_admin() {
+            if !state
+                .store
+                .grants()
+                .has_owner_grant(
+                    &principal.tenant_id,
+                    &principal.user_id,
+                    object_type,
+                    object_id,
+                    stored,
+                    "write",
+                )
+                .await
+                .map_err(|_| ServerError::Internal)?
+            {
+                return Err(owner_denied());
+            }
+            guard.require_grant(stored, &principal.user_id);
+        }
+        if let Some(record) = value.as_deref_mut() {
+            let Value::Map(entries) = record else {
+                return Err(owner_denied());
+            };
+            let mut owners = entries.iter().filter(|(k, _)| k.as_str() == Some(field));
+            if let Some((_, v)) = owners.next() {
+                if v.as_str() != Some(stored) || owners.next().is_some() {
+                    return Err(owner_denied());
+                }
+            } else {
+                entries.push((Value::from(field), Value::from(stored)));
+            }
+        }
+        if object_type == "SharedDoc"
+            && frick_protocol::schema::object_by_name(schema, object_type)
+                .is_ok_and(|t| t.fields.iter().any(|f| f.name == "leaderUserId"))
+        {
+            check_shared_transition(
+                row.as_ref().map(|r| &r.value),
+                value.as_deref(),
+                stored,
+                &principal.user_id,
+            )?;
+        }
+        owner = Some(stored.to_owned());
+        guarded = Some((guard, row.map(|r| r.version)));
+    }
+    let value = value.as_deref();
     let resource = ResourceContext {
         tenant_id: principal.tenant_id.clone(),
         owner_user_id: None,
@@ -275,7 +475,7 @@ async fn write_decision(
                 name: Some(object_type.to_string()),
                 key: Some(object_id.to_string()),
                 event: None,
-                owner_id: None,
+                owner_id: owner,
                 tenant_id: principal.tenant_id.clone(),
             },
             context: value,
@@ -283,9 +483,14 @@ async fn write_decision(
         &state.policy_hooks,
     )
     .await;
-    let decision =
-        relax_object_write_with_grants(state, principal, object_type, object_id, decision).await?;
-    decision_to_result(decision)
+    // A grant satisfies ownership only. App field and role restrictions still apply.
+    let decision = if guarded.is_some() {
+        decision
+    } else {
+        relax_object_write_with_grants(state, principal, object_type, object_id, decision).await?
+    };
+    decision_to_result(decision)?;
+    Ok(guarded)
 }
 
 /// Object-record grant relaxation (`relaxWithGrants`, `authz.ts:486-521`): an
@@ -441,6 +646,9 @@ fn merge_policy_str(policy: FrickObjectMergePolicy) -> &'static str {
 /// (the TS `sendErrorWithMetrics` default). The codec "Unknown object/field"
 /// errors are caller errors → 400.
 fn store_error(error: &StoreError) -> ServerError {
+    if matches!(error, StoreError::ObjectAccessChanged) {
+        return owner_denied();
+    }
     ServerError::BadRequest {
         message: error.to_string(),
     }
@@ -451,6 +659,29 @@ mod tests {
     use super::super::map_get;
     use super::*;
     use axum::http::{HeaderMap, HeaderValue};
+
+    #[test]
+    fn protected_state_follows_leadership() {
+        let doc = |leader: &str, state: &str, limit: i64| {
+            Value::Map(vec![
+                ("leaderUserId".into(), leader.into()),
+                ("leaderState".into(), state.into()),
+                ("memberLimit".into(), limit.into()),
+            ])
+        };
+        let a = doc("a", "x", 4);
+        let b = doc("b", "x", 4);
+        let next = doc("b", "y", 4);
+        let can = |from: &Value, to: &Value, user: &str| {
+            check_shared_transition(Some(from), Some(to), "a", user).is_ok()
+        };
+        assert!(!can(&a, &b, "b"));
+        assert!(can(&a, &b, "a"));
+        assert!(!can(&b, &next, "a"));
+        assert!(can(&b, &next, "b"));
+        assert!(!can(&b, &doc("b", "x", 5), "b"));
+        assert!(check_shared_transition(Some(&a), None, "a", "b").is_err());
+    }
 
     #[test]
     fn if_match_parsing() {

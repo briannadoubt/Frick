@@ -1,14 +1,14 @@
 //! `frick lint [--against <prev-schema.json>]`
 //! (ported from `apps/cli/src/commands/lint.ts`).
 //!
-//! Without `--against`: `lint_schema(foundation)`. With `--against <path>`:
+//! Without `--against`: `lint_schema(active)`. With `--against <path>`:
 //! read the previous schema JSON and `lint_schema_change(current, previous)`.
 //! Each finding is emitted as its own JSON line, followed by a summary record
 //! `{ok, findings, breaking}`. Exit 1 iff `breaking > 0`.
 
 use std::fs;
 
-use frick_protocol::foundation_schema;
+use super::schema::active_schema;
 use frick_protocol::schema::FrickSchema;
 use frick_schema::{FrickLintResult, lint_schema, lint_schema_change};
 use serde_json::json;
@@ -20,15 +20,15 @@ use crate::output::Output;
 /// `lintCommand`.
 pub fn lint_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {
     match parsed.flag_str("against") {
-        None => Ok(lint_current(out)),
+        None => lint_current(out),
         Some(path) => lint_change(path, out),
     }
 }
 
-fn lint_current(out: &mut Output) -> i32 {
-    let result = lint_schema(&foundation_schema());
+fn lint_current(out: &mut Output) -> Result<i32, CliError> {
+    let result = lint_schema(&active_schema()?);
     emit_result(&result, out);
-    exit_for(&result)
+    Ok(exit_for(&result))
 }
 
 fn lint_change(against_path: &str, out: &mut Output) -> Result<i32, CliError> {
@@ -44,7 +44,7 @@ fn lint_change(against_path: &str, out: &mut Output) -> Result<i32, CliError> {
             format!("Could not read previous schema from {against_path}: {err}"),
         )
     })?;
-    let result = lint_schema_change(&foundation_schema(), &previous);
+    let result = lint_schema_change(&active_schema()?, &previous);
     emit_result(&result, out);
     Ok(exit_for(&result))
 }

@@ -4,6 +4,8 @@
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    #[error("Object access changed before commit")]
+    ObjectAccessChanged,
     /// Generic driver/IO failure.
     #[error("{0}")]
     Driver(String),

@@ -1,0 +1,32 @@
+{
+  "groceries": {
+    "idea": "Create household grocery lists with quantity, ordering and purchased state.",
+    "feature": "Alice adds two apples. Bob sees quantity 2 without reloading and marks them bought. Alice sees the change.",
+    "mvp": "Bob adds oats offline. Reconnect twice and count one oats row. Revoke Bob and deny a subsequent edit.",
+    "extension": "Add an optional aisle. Old rows remain readable and both clients see the aisle."
+  },
+  "contractor-crm": {
+    "idea": "Create a contractor CRM with customers, work estimates and status.",
+    "feature": "Alice attaches a 12500-cent estimate to a customer. Bob sees the customer and exact amount.",
+    "mvp": "Bob accepts the estimate. Reload and verify the association and amount. Deny a viewer editing the price.",
+    "extension": "Add an optional due date to open estimates without changing accepted totals."
+  },
+  "multiplayer-lobby": {
+    "idea": "Create private four-player lobbies with host controls and readiness.",
+    "feature": "Alice creates a room. Bob joins and toggles ready. Alice observes both players and their states.",
+    "mvp": "Reconnect Bob without duplicate membership. Reject a fifth player and deny Bob starting the match as host.",
+    "extension": "Add host transfer. Only the new host can start the same room."
+  },
+  "inventory": {
+    "idea": "Create warehouse inventory with per-site stock and a movement ledger.",
+    "feature": "Alice receives ten units at site A. Bob sees ten, transfers three to B and Alice sees seven and three.",
+    "mvp": "Two clients each withdraw six from A concurrently. Exactly one succeeds. Ledger reconciles and an unauthorized site cannot read balances.",
+    "extension": "Add reorder thresholds. A threshold of two flags site A without changing balances."
+  },
+  "project-manager": {
+    "idea": "Create collaborative projects with assignments, task ordering and activity history.",
+    "feature": "Alice assigns a task to Bob. Bob moves it to done. Alice sees done and one completion event.",
+    "mvp": "Reorder three tasks, disconnect and reconnect. Check order and event counts. Removing Bob must deny project reads.",
+    "extension": "Add optional milestones. Preserve assignments, order and completion history."
+  }
+}

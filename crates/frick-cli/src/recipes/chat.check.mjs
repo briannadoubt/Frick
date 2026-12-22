@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {fixture} from "./recipe-sharing.check.mjs";
+import {thread} from "../src/recipe-chat.mjs";
+const room=thread();
+const id=room.send("alice","hello",100);
+room.read("bob",id); room.heartbeat("bob",120);
+assert.deepEqual(room.online(125),["bob"]);
+assert.deepEqual(room.online(31000),[]);
+assert.throws(()=>room.read("bob","missing"));
+const {owner,id:key}=await fixture("Conversation",room.snapshot());
+assert.equal((await owner.list("Conversation")).find(r=>r.id===key).readThrough.bob,100);

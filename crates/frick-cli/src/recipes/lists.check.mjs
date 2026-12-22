@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import {fixture} from "./recipe-sharing.check.mjs";
+import {mergeEdits,queueEdit} from "../src/recipe-lists.mjs";
+const {owner}=await fixture("ListEdit",{entryId:"a",rank:1,title:"one",clock:1,removed:false});
+const adapter={upsertObject:(type,id,row)=>owner.create(type,id,row)};
+const local=queueEdit(adapter,owner.userId,"a","two",2,2);
+const peer=queueEdit(adapter,owner.userId,"a","three",1,2);
+const first=queueEdit(adapter,owner.userId,"b","first",0,1);
+const merged=mergeEdits([first.edit,local.edit],[peer.edit]);
+assert.deepEqual(merged,mergeEdits([peer.edit,local.edit,local.edit],[first.edit]));
+assert.equal(merged[0].entryId,"b");
+await local.flush(); await local.flush();
+assert.equal((await owner.list("ListEdit")).filter(r=>r.id===local.edit.id).length,1);

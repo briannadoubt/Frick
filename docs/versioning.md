@@ -1,9 +1,10 @@
 # Versioning Policy
 
 Frick is a multi-language framework that ships as one stack version. The
-published TypeScript packages, Swift mirror, and Android SDK are bumped together
-with `pnpm release:bump X.Y.Z`; one bare semver tag (`X.Y.Z`) fans out to npm,
-the `FrickSwift` mirror, and GitHub Packages for Android. The repository root
+published TypeScript packages, Swift packages, and Android SDK are bumped together
+with `pnpm release:bump X.Y.Z`; one bare semver tag (`X.Y.Z`) drives npm and Android publication.
+The [maintainer command](release.md#publish-both-swift-products) copies the
+same version to FrickSwift and FrickDesign. The repository root
 `package.json` remains private and exists only to host workspace scripts.
 
 ## Semantic Versioning

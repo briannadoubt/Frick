@@ -17,6 +17,14 @@ pub(crate) fn starter_schema(
                 .field(field::timestamp("createdAt", 3))
                 .index("byTitle", 1, ["title"])
         })
+        .object("SharedDoc", 2, |o| {
+            o.field(field::string("ownerUserId", 1).required())
+                .field(field::string("content", 2).required())
+                .field(field::string("leaderUserId", 3).required())
+                .field(field::string("leaderState", 4).required())
+                .field(field::int("memberLimit", 5))
+                .field(field::string("ledgerAccounts", 6))
+        })
         .build()
     // frick:schema:end
 }

@@ -13,9 +13,7 @@ Status: Contract baseline audit.
   optional server-mounted HTTP endpoint. Both default to read-only access.
   [Object changes and stream appends](operations.md#mcp-access-modes) require
   explicit write access and the app's normal authorization checks.
-- `@fricken/agent-kit`: portable guidance pack that installs Frick skills,
-  agent profiles, Cursor rules, and shared spine references into scaffolded
-  apps.
+- `frick init --agents all` writes app-owned guidance and metadata. The CLI refreshes its marked section in `AGENTS.md` with `frick agents refresh`.
 - `@fricken/design`: canonical design-token authoring and generation.
 - `@fricken/design-web`: reusable React design primitives and workspace shell components.
 - `packages/swift`: Swift client SDK package.
@@ -66,10 +64,6 @@ Demo apps prove framework behavior. They must not contain protocol, auth/session
   `/health`, `/ready`, `/_frick/inspect/*`, and `/_frick/dashboard/api/*`
   endpoints, but it must not create an alternate operational API or become the
   only way to operate a Frick deployment.
-- `packages/agent-kit/adapters/*`: generated or projected harness surfaces
-  for Codex, Claude Code, and Cursor. Update the canonical skills, agents,
-  references, and manifest first when changing guidance, then refresh adapter
-  files consistently.
 
 ## Generated Files
 

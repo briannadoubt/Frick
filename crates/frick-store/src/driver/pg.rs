@@ -90,11 +90,23 @@ impl PostgresDriver {
             .await
             .map_err(pg_error)?;
         for m in mutations {
-            let row = tx.query_opt("SELECT app_id,version FROM objects WHERE tenant_id=$1 AND object_type=$2 AND object_id=$3", &[&m.tenant,&m.kind,&m.id]).await.map_err(pg_error)?;
+            let row = tx.query_opt("SELECT app_id,version::bigint FROM objects WHERE tenant_id=$1 AND object_type=$2 AND object_id=$3", &[&m.tenant,&m.kind,&m.id]).await.map_err(pg_error)?;
             let current = row
                 .as_ref()
                 .map(|r| (r.get::<_, String>(0), r.get::<_, i64>(1)));
             m.validate_current(app, current.as_ref().map(|(a, v)| (a.as_str(), *v)))?;
+            if let Some(g) = &m.guard {
+                let packed=tx.query_opt("SELECT packed FROM objects WHERE tenant_id=$1 AND object_type=$2 AND object_id=$3",&[&m.tenant,&m.kind,&m.id]).await.map_err(pg_error)?.map(|r|r.get::<_,Vec<u8>>(0));
+                if packed != g.packed {
+                    return Err(StoreError::ObjectAccessChanged);
+                }
+                if let Some((owner, user)) = &g.grant {
+                    let grant=tx.query_opt("SELECT id FROM grants WHERE tenant_id=$1 AND record_type=$2 AND record_id=$3 AND owner_user_id=$4 AND grantee_user_id=$5 AND permission='write' AND revoked_at IS NULL LIMIT 1 FOR SHARE",&[&m.tenant,&m.kind,&m.id,owner,user]).await.map_err(pg_error)?;
+                    if grant.is_none() {
+                        return Err(StoreError::ObjectAccessChanged);
+                    }
+                }
+            }
         }
         let now = crate::stores::blob_bytes::iso_from_epoch_ms(now);
         for m in mutations {
@@ -105,7 +117,7 @@ impl PostgresDriver {
                 }
                 PreparedAction::Upsert(packed) => {
                     let version = m.expected.unwrap_or(0) + 1;
-                    tx.execute("INSERT INTO objects(app_id,tenant_id,object_type,object_id,version,packed,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(tenant_id,object_type,object_id) DO UPDATE SET version=excluded.version,packed=excluded.packed,updated_at=excluded.updated_at", &[&app,&m.tenant,&m.kind,&m.id,&version,packed,&now]).await.map_err(pg_error)?;
+                    tx.execute("INSERT INTO objects(app_id,tenant_id,object_type,object_id,version,packed,updated_at) VALUES($1,$2,$3,$4,$5::bigint,$6,$7) ON CONFLICT(tenant_id,object_type,object_id) DO UPDATE SET version=excluded.version,packed=excluded.packed,updated_at=excluded.updated_at", &[&app,&m.tenant,&m.kind,&m.id,&version,packed,&now]).await.map_err(pg_error)?;
                 }
             }
         }

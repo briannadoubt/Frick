@@ -144,7 +144,7 @@ impl JobWorker {
             // `jobs.unknownHandler`). Retrying without code changes can't help.
             self.fail_job(
                 store,
-                job.id,
+                &job,
                 "jobs.unknownHandler",
                 &format!("No handler registered for job type \"{}\"", job.job_type),
                 false,
@@ -171,15 +171,12 @@ impl JobWorker {
                     target: "frick.jobs.handler_failed",
                     worker_id = %self.worker_id,
                     job_id = job.id,
-                    job_type = %job.job_type,
-                    error_code = %error.error_code,
-                    error = %error.error_message,
                     retryable = error.retryable,
                     "job handler returned a failure",
                 );
                 self.fail_job(
                     store,
-                    job.id,
+                    &job,
                     &error.error_code,
                     &error.error_message,
                     error.retryable,
@@ -210,12 +207,26 @@ impl JobWorker {
     async fn fail_job(
         &self,
         store: &FrickStore,
-        job_id: i64,
+        job: &JobRow,
         error_code: &str,
         error_message: &str,
         retryable: bool,
         now_ms: i64,
     ) {
+        let job_id = job.id;
+        let fields = serde_json::json!({"traceId":format!("job-{job_id}"),"failedJobs":1,"attempt":job.attempt_count,"retryable":retryable});
+        store
+            .devtools_events()
+            .record(
+                &frick_store::DevToolsEventInput {
+                    kind: "job.failed".into(),
+                    tenant_id: Some(job.tenant_id.clone()),
+                    occurred_at: None,
+                    fields_json: Some(fields.to_string()),
+                },
+                now_ms,
+            )
+            .await;
         if let Err(error) = store
             .jobs()
             .fail(job_id, error_code, error_message, retryable, now_ms)
