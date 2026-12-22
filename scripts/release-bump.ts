@@ -2,7 +2,7 @@
 /**
  * Unified release bump — the whole stack ships ONE version.
  *
- * Sets every published TypeScript package AND the Android `:frick` SDK to the
+ * Sets the Rust workspace, published TypeScript packages and Android SDK to the
  * given bare semver version, and stitches the CHANGELOG `## Unreleased` section
  * into a dated `## <version>` header. The Swift package carries no version file
  * — it's published by tag, so the single release tag covers it.
@@ -59,6 +59,18 @@ function bumpTs(root: string, dir: string, version: string): string {
   return `${pj.name ?? dir}: ${from} -> ${version}`;
 }
 
+function bumpRust(root: string, version: string): string {
+  const path = resolve(root, "Cargo.toml");
+  const raw = readFileSync(path, "utf8");
+  const re = /^(\[workspace\.package\]\s+version\s*=\s*")([^"]+)(")/m;
+  const match = raw.match(re);
+  if (!match) die("Rust workspace version missing");
+  writeFileSync(path, raw.replace(re, `$1${version}$3`), "utf8");
+  // Let Cargo regenerate workspace package versions in Cargo.lock.
+  execFileSync("cargo", ["update", "--workspace", "--offline"], { cwd: root });
+  return `Rust workspace: ${match[2]} -> ${version}`;
+}
+
 function bumpAndroid(root: string, version: string): string {
   const path = resolve(root, ANDROID_GRADLE);
   const raw = readFileSync(path, "utf8");
@@ -93,6 +105,7 @@ function main(): void {
   const root = repoRoot();
   const date = new Date().toISOString().slice(0, 10);
   const changes: string[] = [];
+  changes.push(bumpRust(root, version));
   for (const dir of TS_PACKAGE_DIRS) changes.push(bumpTs(root, dir, version));
   changes.push(bumpAndroid(root, version));
   changes.push(stitchChangelog(root, version, date));

@@ -233,7 +233,7 @@ that want to forward `traceparent` can override `post(path, body, headers)`.
 
 ## Object Mutations Over Sync
 
-Object upserts flow over the sync WebSocket via `FrameKind.ObjectUpsert`. Before persistence, the server applies the same baseline → application policy hooks → per-record grant relaxation pipeline used by HTTP object writes; an unrelaxed app-hook denial returns an `auth.forbidden` `Nack` and the object is not written. The server then honors the schema's `mergePolicy`: `lastWriteWins` accepts any authorized write and increments the version, `versionPrecondition` requires `expectedVersion` to match the on-disk row and Nacks with `storage.conflict` otherwise. Successful upserts reply with an `Ack` carrying the new version. TypeScript exposes `FrickClient.upsertObject`, Swift exposes `FrickSyncSocket.upsertObject`, and Android exposes `FrickSyncSocket.upsertObject`; each queues or buffers writes while disconnected and flushes on reconnect. Swift also buffers subscribe, presence, signal, projection, and object-subscribe frames issued immediately after `connect()` until the underlying WebSocket is open, preserves FIFO order behind the Hello frame, and replays active subscriptions after reconnect.
+Object upserts flow over the sync WebSocket via `FrameKind.ObjectUpsert`. Before persistence, the server applies the same authorization checks as HTTP object writes. An app-hook denial returns an `auth.forbidden` `Nack` and the object is not written. The server then honors the schema's `mergePolicy`: `lastWriteWins` accepts any authorized write and increments the version, `versionPrecondition` requires `expectedVersion` to match the on-disk row and Nacks with `storage.conflict` otherwise. Successful upserts reply with an `Ack` carrying the new version. TypeScript exposes `FrickClient.upsertObject`, Swift exposes `FrickSyncSocket.upsertObject`, and Android exposes `FrickSyncSocket.upsertObject`; each queues or buffers writes while disconnected and flushes on reconnect. Swift also buffers subscribe, presence, signal, projection, and object-subscribe frames issued immediately after `connect()` until the underlying WebSocket is open, preserves FIFO order behind the Hello frame, and replays active subscriptions after reconnect.
 
 Swift's sync socket decodes packed `Snapshot`, `Delta`, and stream event frames through a `FrickSchemaDescriptor`. Foundation-schema clients can use the default generated descriptor; product-schema clients must inject the app descriptor through `FrickClient(schemaDescriptor:)` or `FrickSyncSocket(schemaDescriptor:)` so packed type and field ids resolve to the app's object/stream names.
 
@@ -322,14 +322,23 @@ types are `FrickInvitation`, `FrickGrant`, and `FrickSharingPermission`
 (`"read"` or `"write"`). TypeScript exports these shapes from
 `@fricken/protocol`; Swift exposes `FrickInvitation`, `FrickGrant`, and
 `FrickClient.createInvitation(...)`, `acceptInvitation(token:)`,
-`listGrants(...)`, and `revokeGrant(grantId:)`. Android/Kotlin DTO/runtime
-helpers for these routes have not landed yet.
+`listGrants(...)`, and `revokeGrant(grantId:)`. Android/Kotlin exposes the same four methods on `FrickClient`.
 
 Semantics are shared across clients: invitations are single-use opaque tokens,
 default to 14 days, are clamped to 90 days, and must be accepted in the same
 tenant by a user other than the owner. Grants are durable until revoked by the
 owner. `"write"` grants satisfy both `object.write` and `object.read`; `"read"`
 grants satisfy only `object.read`.
+
+With default owner scoping, a string `ownerUserId` binds HTTP and socket
+writes to the stored owner. Frick fills an omitted owner on create from the
+authenticated session and preserves it on replacement. Clients cannot change
+ownership. Only the owner can issue invitations for the stored object.
+Non-owner updates and deletes require an active write grant from that owner
+unless the caller is an administrator. The store rechecks the exact row
+and required grant at commit. App hooks may further restrict writes.
+Backfill ownerless legacy rows through trusted maintenance before editing.
+Existing tenant-wide types retain their original behavior.
 
 ## Presence Authorization
 
@@ -438,3 +447,10 @@ needed — the default fake SFU issues real grants):
 This contract document evolves alongside `packages/protocol` and is regenerated together with the schema artifacts. Any change that adds a new error code, capability prefix, sync diagnostic field, or cache state should land here in the same change as the protocol/SDK update.
 
 On Android, `awaitReady()` observes the current socket status across connection attempts. It returns the ready status after the handshake or null on timeout.
+
+### Record sharing and active subscriptions
+
+Accepting an invitation delivers the current record to matching active object
+subscriptions for the recipient on the serving process. Revocation removes the
+record. Clients can keep the same subscription through both transitions.
+Reconnecting rebuilds visibility from the stored grants.

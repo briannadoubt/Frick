@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {fixture} from "./recipe-sharing.check.mjs";
+import {workspace} from "../src/recipe-workspaces.mjs";
+const {owner,guest,id}=await fixture("Workspace",{title:"Kitchen"});
+const room=workspace(owner,id);
+await assert.rejects(room.invite("owner"));
+const grant=await guest.accept((await room.invite("editor")).token);
+assert.deepEqual(await room.members(),[{userId:guest.userId,grant:grant.id,role:"editor"}]);
+await assert.rejects(workspace(guest,id).remove(grant.id));
+await room.remove(grant.id);
+assert.deepEqual(await room.members(),[]);

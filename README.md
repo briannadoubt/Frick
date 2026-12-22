@@ -9,7 +9,7 @@ React bindings, Swift SDK, and Kotlin SDK stay TypeScript/Swift/Kotlin under
 
 ## Start a new app
 
-Install the two binaries from this checkout once, then create and run an app.
+Install this branch’s CLI and server from the checkout. The generated app uses the matching released framework tag. See [App authoring](./docs/authoring.md) for local development.
 
 ```sh
 cargo install --locked --path crates/frick-cli
@@ -45,7 +45,7 @@ cargo run -p frick-cli -- schema generate     # regenerate tracked client DTO ar
 cargo run -p frick-cli -- schema export --out schema.json  # write the active schema for FRICK_SCHEMA_PATH
 cargo run -p frick-cli -- init my-app         # scaffold an app with a Rust schema
 cargo run -p frick-cli -- dashboard           # serve Fricken Dashboard at http://127.0.0.1:4299
-cargo run -p frick-cli -- dev --profile redpanda --dry-run  # print the Redpanda/Kafka local profile
+cargo run -p frick-cli -- dev --profile redpanda --dry-run  # preview the standalone Redpanda broker check
 ```
 
 The sync server runtime (`frick-server`) is both an embeddable library and a

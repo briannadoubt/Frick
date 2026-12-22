@@ -2268,3 +2268,192 @@ async fn dev_login_token(port: u16, user_id: &str) -> String {
     let end = rest.find('"').expect("closing quote");
     rest[..end].to_string()
 }
+
+#[tokio::test]
+async fn live_owner_write_requires_current_grant() {
+    let hub = test_hub_with_schema(owned_note_schema()).await;
+    let owner = tenant_principal("ada", DEFAULT_TENANT_ID);
+    let mut current = owned_note_value("shared", "initial", "ada");
+    crate::routes::objects::upsert(
+        &hub.state,
+        &owner,
+        DEFAULT_APP_ID,
+        "OwnedNote",
+        "shared",
+        &mut current,
+        None,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let (id, mut rx) =
+        register_test_connection(&hub, Some(tenant_principal("bo", DEFAULT_TENANT_ID)), None);
+    for stage in ["private", "read", "write", "revoked"] {
+        match stage {
+            "read" => create_read_grant(&hub, "ada", "bo", "OwnedNote", "shared").await,
+            "write" => {
+                hub.state
+                    .store
+                    .grants()
+                    .create(&frick_store::stores::grant::CreateGrantArgs {
+                        id: "editable".into(),
+                        tenant_id: DEFAULT_TENANT_ID.into(),
+                        owner_user_id: "ada".into(),
+                        record_type: "OwnedNote".into(),
+                        record_id: "shared".into(),
+                        grantee_user_id: "bo".into(),
+                        permission: "write".into(),
+                        created_at: "2026-01-01T00:00:00Z".into(),
+                    })
+                    .await
+                    .unwrap();
+            }
+            "revoked" => {
+                hub.state
+                    .store
+                    .grants()
+                    .revoke(DEFAULT_TENANT_ID, "editable", "2026-01-02T00:00:00Z")
+                    .await
+                    .unwrap();
+            }
+            _ => {}
+        }
+        let frame = FrickFrame::ObjectUpsert(ObjectUpsertPayload {
+            request_id: stage.into(),
+            object_type: "OwnedNote".into(),
+            object_id: "shared".into(),
+            value: owned_note_value("shared", stage, "ada"),
+            expected_version: None,
+        });
+        super::handle_raw_frame(&hub, id, &encode_frame(&frame).unwrap()).await;
+        let super::Outbound::Frame(bytes) = rx.try_recv().unwrap() else {
+            panic!("Expected ack/nack")
+        };
+        let response = decode_frame(&bytes).unwrap();
+        if stage == "write" {
+            assert!(matches!(response, FrickFrame::Ack(_)), "{response:?}");
+        } else {
+            assert!(matches!(response, FrickFrame::Nack(_)), "{response:?}");
+        }
+    }
+    let saved = hub
+        .state
+        .store
+        .read_object_versioned(DEFAULT_TENANT_ID, DEFAULT_APP_ID, "OwnedNote", "shared")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.version, 2);
+    assert_eq!(
+        crate::routes::map_get(&saved.value, "body").and_then(Value::as_str),
+        Some("write")
+    );
+}
+
+#[tokio::test]
+async fn revoke_between_authorization_and_commit_aborts_write() {
+    let hub = test_hub_with_schema(owned_note_schema()).await;
+    let store = &hub.state.store;
+    let mut record = owned_note_value("key", "old", "ada");
+    crate::routes::objects::upsert(
+        &hub.state,
+        &tenant_principal("ada", DEFAULT_TENANT_ID),
+        DEFAULT_APP_ID,
+        "OwnedNote",
+        "key",
+        &mut record,
+        None,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    store
+        .grants()
+        .create(&frick_store::stores::grant::CreateGrantArgs {
+            id: "pending".into(),
+            tenant_id: DEFAULT_TENANT_ID.into(),
+            owner_user_id: "ada".into(),
+            record_type: "OwnedNote".into(),
+            record_id: "key".into(),
+            grantee_user_id: "bo".into(),
+            permission: "write".into(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+        })
+        .await
+        .unwrap();
+    let (_, mut guard) = store
+        .read_for_write(DEFAULT_TENANT_ID, DEFAULT_APP_ID, "OwnedNote", "key")
+        .await
+        .unwrap();
+    guard.require_grant("ada", "bo");
+    store
+        .grants()
+        .revoke(DEFAULT_TENANT_ID, "pending", "2026-01-02T00:00:00Z")
+        .await
+        .unwrap();
+    let result = store
+        .apply_guarded_object(
+            DEFAULT_APP_ID,
+            frick_store::ObjectMutation::Delete {
+                tenant_id: DEFAULT_TENANT_ID.into(),
+                object_type: "OwnedNote".into(),
+                object_id: "key".into(),
+                expected_version: Some(1),
+            },
+            "bo",
+            guard,
+        )
+        .await;
+    assert!(matches!(
+        result,
+        Err(frick_store::StoreError::ObjectAccessChanged)
+    ));
+    let saved = store
+        .read_object_versioned(DEFAULT_TENANT_ID, DEFAULT_APP_ID, "OwnedNote", "key")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.version, 1);
+}
+
+#[tokio::test]
+async fn accepted_share_pushes_current_record_only_to_recipient() {
+    let hub = test_hub_with_schema(owned_note_schema()).await;
+    let object = owned_note_value("note", "body", "ada");
+    hub.state
+        .store
+        .objects()
+        .upsert(
+            DEFAULT_TENANT_ID,
+            "OwnedNote",
+            "note",
+            &object,
+            1,
+            DEFAULT_APP_ID,
+            0,
+        )
+        .await
+        .unwrap();
+    let (_, mut owner) = register_owned_note_sub(&hub, "ada");
+    let (_, mut guest) = register_owned_note_sub(&hub, "bo");
+    let (_, mut outsider) = register_owned_note_sub(&hub, "cee");
+    create_read_grant(&hub, "ada", "bo", "OwnedNote", "note").await;
+    hub.notify_object_access(
+        DEFAULT_TENANT_ID,
+        DEFAULT_APP_ID,
+        "OwnedNote",
+        "note",
+        Some("bo"),
+        true,
+    )
+    .await;
+    let super::Outbound::Frame(bytes) = guest.try_recv().unwrap() else {
+        panic!("expected record")
+    };
+    let FrickFrame::Delta(delta) = decode_frame(&bytes).unwrap() else {
+        panic!("expected delta")
+    };
+    assert!(delta.removed.is_none());
+    assert_eq!(delta.objects.len(), 1);
+    assert!(owner.try_recv().is_err() && outsider.try_recv().is_err());
+}

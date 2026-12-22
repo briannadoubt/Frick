@@ -223,6 +223,16 @@ async fn unknown_job_type_dead_letters_without_a_handler() {
         .await
         .unwrap()
         .unwrap();
+    let events = store
+        .devtools_events()
+        .list(&frick_store::DevToolsEventListFilter::default())
+        .await
+        .unwrap();
+    let event = events.iter().find(|e| e.kind == "job.failed").unwrap();
+    assert_eq!(event.tenant_id.as_deref(), Some("_default"));
+    assert_eq!(event.fields["traceId"], format!("job-{}", job.id));
+    assert_eq!(event.fields["failedJobs"], 1);
+    assert!(!format!("{event:?}").contains("NoHandler"));
     // No handler → non-retryable failure → dead-lettered immediately.
     assert_eq!(row.status, JobStatus::DeadLettered);
     assert_eq!(row.last_error_code.as_deref(), Some("jobs.unknownHandler"));

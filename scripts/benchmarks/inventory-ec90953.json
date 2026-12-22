@@ -1,0 +1,61 @@
+{
+  "formatVersion": 1,
+  "model": "Codex default (inherited)",
+  "cache": "Precompiled separate Cargo targets, warm npm/pnpm and Chromium caches",
+  "toolBudget": {
+    "build": 95,
+    "extension": 60
+  },
+  "clock": "monotonic seconds from first shell invocation. Excludes dispatch latency.",
+  "platform": "macOS 27.2.1 arm64",
+  "cargo": "1.95.0",
+  "node": "26.0.0",
+  "pnpm": "10.0.0",
+  "python": "3.14.6",
+  "date": "2026-12-21",
+  "mode": "independent-agent-followup",
+  "case": "inventory",
+  "commit": "ec90953e0a9907b5e74d61ed4d18fbdec40ef428",
+  "localImage": "sha256:fe87c22536fb2770cff8b6bf0d0c7169d3b0a465067dbc0bf7653566cd065d45",
+  "buildTicket": "FR-454",
+  "handoffTicket": "FR-455",
+  "agentGateSeconds": {
+    "starter": 24.297,
+    "feature": 55.42,
+    "mvp": 101.697,
+    "deploy": 119.576
+  },
+  "toolCalls": 24,
+  "incorrectAssumptions": 3,
+  "copiedInfrastructure": 0,
+  "frameworkSourceReads": 0,
+  "nativeSubscriptions": true,
+  "customGateway": false,
+  "applicationPolling": false,
+  "buildReceipt": {
+    "schemaId": "stock",
+    "hash": "stock-0.1.0",
+    "authenticatedRead": true,
+    "migrations": 26,
+    "tls": true,
+    "imageMatched": true,
+    "receiptSha256": "4a769ab23d829db5b6014d028e3efb54487c0192a6d97215029c92ff32f61512"
+  },
+  "handoffReceipt": {
+    "schemaId": "stock",
+    "hash": "stock-0.1.0",
+    "authenticatedRead": true,
+    "migrations": 26,
+    "tls": true,
+    "imageMatched": true,
+    "receiptSha256": "30f9baac92a9873b7fe5d138eea78c1f0d183189ad5b7a754f1bb8f08c4c3aed"
+  },
+  "extensionSeconds": 78.52,
+  "extensionToolCalls": 20,
+  "extensionSourceReads": 0,
+  "notes": [
+    "One ledger per SKU. Grants cover both authorized sites.",
+    "Withdrawal race returned 200 and 409. Restart retained 1 and 3.",
+    "Docker backend with Caddy and SQLite. React UI tested locally."
+  ]
+}

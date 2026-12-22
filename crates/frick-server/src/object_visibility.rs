@@ -155,6 +155,23 @@ pub async fn subscriber_can_read_object(
     let Some(id) = object_record_id(object) else {
         return false;
     };
+    if let Some(owner) = owner_field
+        .and_then(|field| object_field_str(object, field))
+        .filter(|v| !v.is_empty())
+    {
+        return store
+            .grants()
+            .has_owner_grant(
+                &principal.tenant_id,
+                &principal.user_id,
+                object_type,
+                id,
+                owner,
+                "read",
+            )
+            .await
+            .unwrap_or(false);
+    }
     store
         .grants()
         .has_active_grant_for(
@@ -241,6 +258,23 @@ pub async fn subscriber_can_read_object_with_hooks(
     let Some(id) = object_record_id(object) else {
         return false;
     };
+    if let Some(owner) = owner_field
+        .and_then(|field| object_field_str(object, field))
+        .filter(|v| !v.is_empty())
+    {
+        return store
+            .grants()
+            .has_owner_grant(
+                &principal.tenant_id,
+                &principal.user_id,
+                object_type,
+                id,
+                owner,
+                "read",
+            )
+            .await
+            .unwrap_or(false);
+    }
     store
         .grants()
         .has_active_grant_for(

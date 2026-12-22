@@ -23,7 +23,7 @@ use frick_store::DumpOptions;
 use serde_json::json;
 
 use crate::argv::ParsedArgs;
-use crate::context::{context_flags_from, load_config, open_store};
+use crate::context::{database_config, open_database, target_path};
 use crate::errors::{CliError, EXIT_OK};
 use crate::output::Output;
 
@@ -38,8 +38,8 @@ fn now_ms() -> i64 {
 
 /// `backupCommand`.
 pub async fn backup_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Result<i32, CliError> {
-    let config = load_config(&context_flags_from(parsed))?;
-    let store = open_store(&config).await?;
+    let config = database_config(parsed)?;
+    let store = open_database(&config).await?;
 
     // `--tenant-id all` ⇒ whole DB (None); a concrete id ⇒ that tenant; absent ⇒
     // the `_default` tenant.
@@ -74,7 +74,7 @@ pub async fn backup_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Result
             "{}",
             json!({
                 "ok": true,
-                "dbPath": config.db_path,
+                "dbPath": target_path(&config),
                 "tenantId": tenant_label,
                 "rows": lines.len(),
             })
@@ -92,7 +92,7 @@ pub async fn backup_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Result
     })?;
     out.emit(&json!({
         "ok": true,
-        "dbPath": config.db_path,
+        "dbPath": target_path(&config),
         "tenantId": tenant_label,
         "output": output_path,
         "rows": lines.len(),

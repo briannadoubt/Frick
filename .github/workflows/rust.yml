@@ -47,7 +47,7 @@ jobs:
         run: |
           export PATH="$PWD/target/debug:$PATH" CARGO_TARGET_DIR="$PWD/target"
           cd "$RUNNER_TEMP"
-          frick init inventory --no-typescript
+          frick init inventory --no-typescript --crate-deps path
           cd inventory
           frick scaffold object Warehouse
           frick scaffold stream Receipts

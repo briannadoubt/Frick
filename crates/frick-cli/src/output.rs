@@ -56,7 +56,17 @@ impl Output<'_> {
 
     /// Emit a structured error to stderr (`{ "error": { … } }`).
     pub fn emit_error(&mut self, error: &CliError) {
-        let body = error.to_body();
+        self.emit_command_error(error, "", None);
+    }
+
+    pub(crate) fn emit_command_error(
+        &mut self,
+        error: &CliError,
+        command: &str,
+        action: Option<&str>,
+    ) {
+        let mut body = error.to_body();
+        body["error"]["recovery"] = crate::recovery::guidance(command, action, &error.code);
         let payload = match self.mode {
             OutputMode::Pretty => serde_json::to_string_pretty(&body),
             OutputMode::Json => serde_json::to_string(&body),

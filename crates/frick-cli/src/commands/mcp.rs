@@ -14,6 +14,24 @@ const DEFAULT_FRICK_ENDPOINT: &str = "http://127.0.0.1:4099";
 
 /// `mcpCommand`.
 pub async fn mcp_command(parsed: &ParsedArgs, out: &mut Output<'_>) -> Result<i32, CliError> {
+    if parsed.flag_bool_present("project") {
+        return super::project_mcp::serve(parsed).await;
+    }
+    if [
+        "allow-dev",
+        "allow-project-writes",
+        "allow-dev-backup",
+        "allow-dev-restore",
+        "audit-file",
+        "local-plan",
+        "allow-local-apply",
+        "allow-local-snapshot",
+    ]
+    .iter()
+    .any(|flag| parsed.flag_present(flag))
+    {
+        return Err(CliError::usage("Project permissions require --project"));
+    }
     let options = read_options(parsed)?;
     if parsed.flag_truthy("print-config") {
         out.emit(&create_mcp_client_config(&options));
@@ -54,9 +72,6 @@ fn validate_endpoint(endpoint: &str) -> Result<(), CliError> {
     if ok {
         Ok(())
     } else {
-        Err(CliError::usage(format!(
-            "--endpoint must be an HTTP(S) URL, got {}",
-            serde_json::to_string(endpoint).unwrap_or_else(|_| format!("\"{endpoint}\""))
-        )))
+        Err(CliError::usage("--endpoint must be an HTTP(S) URL"))
     }
 }

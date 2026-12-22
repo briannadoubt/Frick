@@ -92,21 +92,22 @@ fn generated_artifacts(schema: &FrickSchema) -> [(&'static str, String); 4] {
 /// Writes the four tracked client artifacts to the repo root and emits
 /// `{ok, command, written}`.
 fn schema_generate(out: &mut Output) -> Result<i32, CliError> {
-    if in_scaffolded_app() {
+    if let Some(root) = super::project::root() {
         let result = std::process::Command::new("cargo")
+            .current_dir(root)
             .args(["run", "--quiet"])
             .output()
             .map_err(|err| CliError::failure("schema.generate", err.to_string()))?;
         if !result.status.success() {
             return Err(CliError::failure(
                 "schema.generate",
-                String::from_utf8_lossy(&result.stderr).trim().to_string(),
+                format!(
+                    "App generator failed ({}). Check the build locally.",
+                    result.status
+                ),
             ));
         }
-        out.emit(&json!({"ok": true, "command": "frick schema generate", "written": [
-            "schema.json", "generated/swift/FrickGenerated.swift", "generated/kotlin/FrickGenerated.kt",
-            "generated/typescript/bindings.ts", "generated/typescript/errors.ts"
-        ]}));
+        out.emit(&json!({"ok": true, "command": "frick schema generate", "written": APP_OUTPUTS}));
         return Ok(EXIT_OK);
     }
     write_native_artifacts(&repo_root(), out)
@@ -147,26 +148,39 @@ pub fn write_native_artifacts(root: &std::path::Path, out: &mut Output) -> Resul
     Ok(EXIT_OK)
 }
 
-fn in_scaffolded_app() -> bool {
-    std::path::Path::new("Cargo.toml").is_file()
-        && std::fs::read_to_string("src/main.rs").is_ok_and(|s| s.contains("// frick:schema:start"))
+pub(super) const APP_OUTPUTS: [&str; 5] = [
+    "schema.json",
+    "generated/swift/FrickGenerated.swift",
+    "generated/kotlin/FrickGenerated.kt",
+    "generated/typescript/bindings.ts",
+    "generated/typescript/errors.ts",
+];
+
+pub(super) fn is_app_root(root: &std::path::Path) -> bool {
+    root.join("Cargo.toml").is_file()
+        && std::fs::read_to_string(root.join("src/main.rs"))
+            .is_ok_and(|s| s.contains("// frick:schema:start"))
 }
 
 /// Explicit schema paths take precedence over the app export and foundation.
-fn active_schema() -> Result<FrickSchema, CliError> {
+pub(crate) fn active_schema() -> Result<FrickSchema, CliError> {
     let mut env = config_env();
     if env
         .get(SCHEMA_PATH_ENV)
         .is_none_or(|path| path.trim().is_empty())
-        && in_scaffolded_app()
+        && let Some(root) = super::project::root()
     {
-        if !std::path::Path::new("schema.json").is_file() {
+        let export = root.join("schema.json");
+        if !export.is_file() {
             return Err(CliError::failure(
                 "schema.invalid",
                 "Run cargo run to generate this app's schema.json.",
             ));
         }
-        env.insert(SCHEMA_PATH_ENV.to_string(), "schema.json".to_string());
+        env.insert(
+            SCHEMA_PATH_ENV.to_string(),
+            export.to_string_lossy().into_owned(),
+        );
     }
     load_schema(&env).map_err(|err| CliError::failure("schema.invalid", err))
 }

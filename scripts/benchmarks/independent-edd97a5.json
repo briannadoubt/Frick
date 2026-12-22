@@ -1,0 +1,259 @@
+{
+  "formatVersion": 1,
+  "mode": "independent-agent",
+  "cases": [
+    {
+      "case": "groceries",
+      "setupMs": 10,
+      "toolCalls": 39,
+      "frameworkSourceReads": 0,
+      "failures": [],
+      "setup": "passed",
+      "agentRun": "passed",
+      "agentGateSeconds": {
+        "starter": 29.221,
+        "feature": 143.361,
+        "mvp": 197.934,
+        "deploy": 233.594
+      },
+      "copiedInfrastructure": 0,
+      "incorrectAssumptions": 4,
+      "secondAgent": "passed",
+      "buildTicket": "FR-425",
+      "handoffTicket": "FR-430",
+      "notes": [
+        "Gateway enforces revocation",
+        "Browser queue and polling",
+        "FR-436"
+      ],
+      "buildReceipt": {
+        "schemaId": "pantry",
+        "hash": "pantry-0.1.0-1ded40140bfa5dec91dc40ce",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "9426003f837134d31148c8a3b9f591a845f783006cb954798dd9fade37753801"
+      },
+      "handoffReceipt": {
+        "schemaId": "pantry",
+        "hash": "pantry-0.1.0-1ded40140bfa5dec91dc40ce",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "4456b774d7b232eb7b6b1d0bfbbee4c1dd82e047db6907a5d2595eeb5cfdb183"
+      },
+      "extensionToolCalls": 17,
+      "extensionSourceReads": 0,
+      "extensionEvidence": "Aisle on old items, offline, two accounts and restart. App gateway denial only.",
+      "extensionSeconds": 80.12
+    },
+    {
+      "case": "contractor-crm",
+      "setupMs": 10,
+      "toolCalls": 54,
+      "frameworkSourceReads": 0,
+      "failures": [],
+      "setup": "passed",
+      "agentRun": "passed",
+      "agentGateSeconds": {
+        "starter": 24.637,
+        "feature": 123.017,
+        "mvp": 288.347,
+        "deploy": 298.921
+      },
+      "copiedInfrastructure": null,
+      "incorrectAssumptions": 1,
+      "secondAgent": "passed",
+      "buildTicket": "FR-426",
+      "handoffTicket": "FR-431",
+      "notes": [
+        "Tool calls approximate",
+        "Feature used subscriptions initially",
+        "MVP used local Vite gateway with polling",
+        "Deployment receipt covers backend",
+        "FR-436"
+      ],
+      "buildReceipt": {
+        "schemaId": "crm",
+        "hash": "crm-0.1.0-crm-v3",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "bc559cac751df80fd315ba31954af013e7f3d75c55ddf2378af8a147c56a56ca"
+      },
+      "handoffReceipt": {
+        "schemaId": "crm",
+        "hash": "crm-0.1.0-crm-v4",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "67764cb7f3da90d8e486e407d68e7ef988e3b81af096d5043463e556717f5e9d"
+      },
+      "extensionToolCalls": 26,
+      "extensionSourceReads": 0,
+      "extensionEvidence": "Revision 3 records survived upgrade. Owner-only date changes preserved accepted totals.",
+      "extensionSeconds": 135.877
+    },
+    {
+      "case": "multiplayer-lobby",
+      "setupMs": 9,
+      "toolCalls": 37,
+      "frameworkSourceReads": 0,
+      "failures": [],
+      "setup": "passed",
+      "agentRun": "passed",
+      "agentGateSeconds": {
+        "starter": 31.148,
+        "feature": 121.92,
+        "mvp": 183.326,
+        "deploy": 206.145
+      },
+      "copiedInfrastructure": 0,
+      "incorrectAssumptions": 6,
+      "secondAgent": "passed",
+      "buildTicket": "FR-427",
+      "handoffTicket": "FR-432",
+      "notes": [
+        "First pass through gateway",
+        "Owner-scoped schema added and tested on rerun",
+        "Polling"
+      ],
+      "buildReceipt": {
+        "schemaId": "squad",
+        "hash": "squad-room-v2",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "2db168ea4ceab1935d186cc34d37cebb14a697ad13d5fc241c449440278e1ad8"
+      },
+      "extensionToolCalls": 15,
+      "extensionSourceReads": 0,
+      "extensionEvidence": "Host transfer preserves the room and denies the former host after restart.",
+      "handoffReceipt": {
+        "schemaId": "squad",
+        "hash": "squad-room-v2",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "2db168ea4ceab1935d186cc34d37cebb14a697ad13d5fc241c449440278e1ad8"
+      },
+      "extensionSeconds": 74.321
+    },
+    {
+      "case": "inventory",
+      "setupMs": 10,
+      "toolCalls": 38,
+      "frameworkSourceReads": 0,
+      "failures": [],
+      "setup": "passed",
+      "agentRun": "passed",
+      "agentGateSeconds": {
+        "starter": 46.632,
+        "feature": 123.963,
+        "mvp": 187.526,
+        "deploy": 223.125
+      },
+      "copiedInfrastructure": 0,
+      "incorrectAssumptions": 3,
+      "secondAgent": "passed",
+      "buildTicket": "FR-428",
+      "handoffTicket": "FR-433",
+      "notes": [
+        "Wrong Vite port invalidated 30.14s starter reading",
+        "Single writer serialized concurrent withdrawals",
+        "Polling"
+      ],
+      "buildReceipt": {
+        "schemaId": "warehouse",
+        "hash": "warehouse-ledger-1",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "218ef28e5c8594634cf65e562ef3486b6ed6b78e2b3489162883ceccb32c99ee"
+      },
+      "handoffReceipt": {
+        "schemaId": "warehouse",
+        "hash": "warehouse-ledger-2",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "412cf37d3facaf91bef4e052742dbb1149d92deaaf6df58a75face0b72d733ca"
+      },
+      "extensionToolCalls": 15,
+      "extensionSourceReads": 0,
+      "extensionEvidence": "Revision 1 upgrade preserved three movements and balances. Threshold two flagged site A only.",
+      "extensionSeconds": 96.165
+    },
+    {
+      "case": "project-manager",
+      "setupMs": 9,
+      "toolCalls": 44,
+      "frameworkSourceReads": 0,
+      "failures": [],
+      "setup": "passed",
+      "agentRun": "passed",
+      "agentGateSeconds": {
+        "starter": 82.976,
+        "feature": 170.503,
+        "mvp": 254.292,
+        "deploy": 263.227
+      },
+      "copiedInfrastructure": 0,
+      "incorrectAssumptions": 6,
+      "secondAgent": "passed",
+      "buildTicket": "FR-429",
+      "handoffTicket": "FR-434",
+      "notes": [
+        "Tool calls approximate",
+        "Wrong Vite port invalidated 29.53s starter reading",
+        "Single gateway, service-owned records, polling",
+        "FR-436"
+      ],
+      "buildReceipt": {
+        "schemaId": "projects",
+        "hash": "projects-0.1.0-00829d07d86133af6750a21b",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "befcc3a136fed41fb395f4a3e9ffe30a740396cb8722d04c090aa609e0e1112d"
+      },
+      "handoffReceipt": {
+        "schemaId": "projects",
+        "hash": "projects-0.1.0-00829d07d86133af6750a21b",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "c215fd81547ce40b1afe1c4467be600a8dced33593d6dcf8e6816579fa4dc599"
+      },
+      "extensionToolCalls": 16,
+      "extensionSourceReads": 0,
+      "extensionEvidence": "Optional milestones preserved assignment, ordering and history after two restarts.",
+      "extensionSeconds": 98.646
+    }
+  ],
+  "commit": "edd97a5b761f1a8783541a03b270929367791f9f",
+  "date": "2026-12-21",
+  "platform": "macOS 27.2.1 arm64",
+  "model": "Codex default (inherited)",
+  "node": "26.0.0",
+  "pnpm": "10.0.0",
+  "cargo": "1.95.0",
+  "python": "3.14.6",
+  "cache": "Precompiled separate Cargo targets, warm npm/pnpm and Chromium caches",
+  "toolBudget": {
+    "build": 95,
+    "extension": 60
+  },
+  "clock": "monotonic seconds from first shell invocation. Excludes dispatch latency.",
+  "localImage": "sha256:e5fa3d707a2904b81bb7a9b80159699bfe54b5431e2c4f976e7f82f1fbd12fd3"
+}

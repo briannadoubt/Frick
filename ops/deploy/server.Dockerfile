@@ -15,17 +15,17 @@
 # Pinned to the toolchain in rust-toolchain.toml (channel 1.95.0). rusqlite is
 # bundled (no system libsqlite needed); the slim image plus a C toolchain for
 # the bundled SQLite amalgamation is enough to build the workspace.
-FROM rust:1.95-slim AS build
+FROM rust:1.95-slim-bookworm@sha256:d7482085ff5b415f84dba5647ae71606650bdef00db7aeb69f4b3d170c3e4082 AS build
 WORKDIR /build
 
 # Copy the whole workspace and build only the standalone server binary in
 # release mode. (The workspace crates are path-interdependent, so the simplest
 # correct build copies the full source tree.)
 COPY . .
-RUN cargo build --release -p frick-server --bin frick-server
+RUN cargo build --locked --release -p frick-server --bin frick-server
 
 # ---- Stage 2: runtime -------------------------------------------------------
-FROM debian:bookworm-slim AS runtime
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
 
 # rusqlite is statically bundled, so there is no libsqlite dependency. We add
 # ca-certificates (outbound TLS) and curl (the container healthcheck below and

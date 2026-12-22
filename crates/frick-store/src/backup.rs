@@ -388,7 +388,10 @@ impl FrickStore {
                 continue;
             }
 
-            let (sql, params) = build_select(table, whole_db, scope);
+            let (mut sql, params) = build_select(table, whole_db, scope);
+            if table.name == "frick_migrations" && driver.dialect() == crate::SqlDialect::Postgres {
+                sql=sql.replacen('*',r#"id, schema_revision, to_char(applied_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS applied_at, checksum, duration_ms"#,1);
+            }
             let rows = driver.all(&sql, &params).await?;
             for row in &rows {
                 let encoded = encode_row(row);
@@ -1011,7 +1014,20 @@ async fn insert_row(
         return Err(format!("emptyRow: {table}"));
     }
 
-    let placeholders = vec!["?"; columns.len()].join(", ");
+    let placeholders = columns
+        .iter()
+        .map(|column| {
+            if matches!(tx, SqlExec::Postgres(_))
+                && table == "frick_migrations"
+                && column == "applied_at"
+            {
+                "?::text::timestamptz"
+            } else {
+                "?"
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     let column_list = columns
         .iter()
         .map(|c| quote_identifier(c))
@@ -1051,12 +1067,10 @@ async fn get_table_columns(
     if let Some(cached) = cache.get(table) {
         return Ok(cached.clone());
     }
-    let rows = tx
-        .all(
-            &format!("PRAGMA table_info({})", quote_identifier(table)),
-            &[],
-        )
-        .await
+    let rows = match tx{
+        SqlExec::Postgres(_)=>tx.all("SELECT column_name::text AS name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=?", &[SqlValue::from(table)]).await,
+        SqlExec::Sqlite(_)=>tx.all(&format!("PRAGMA table_info({})", quote_identifier(table)),&[]).await
+    }
         .map_err(|err| err.to_string())?;
     if rows.is_empty() {
         return Err(format!("missingTable: {table}"));
@@ -1194,27 +1208,32 @@ async fn count(driver: &SqlDriver, sql: &str, params: &[SqlValue]) -> Result<i64
     Ok(row.and_then(|r| r.i64("n")).unwrap_or(0))
 }
 
-/// `sqlite_master` probe for a table's existence (SQLite dialect; the Postgres
-/// arm uses `information_schema`, but FR-262 ships the SQLite path first — the
-/// driver normalizes `?` either way).
+fn catalog_sql(postgres: bool) -> &'static str {
+    if postgres {
+        "SELECT 1 AS ok FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=?"
+    } else {
+        "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?"
+    }
+}
+
 async fn table_exists(driver: &SqlDriver, name: &str) -> Result<bool, StoreError> {
-    let row = driver
+    Ok(driver
         .get(
-            "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?",
+            catalog_sql(driver.dialect() == crate::SqlDialect::Postgres),
             &[SqlValue::from(name)],
         )
-        .await?;
-    Ok(row.and_then(|r| r.i64("ok")).unwrap_or(0) == 1)
+        .await?
+        .is_some())
 }
 
 async fn table_exists_exec(tx: &SqlExec<'_>, name: &str) -> Result<bool, StoreError> {
-    let row = tx
+    Ok(tx
         .get(
-            "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?",
+            catalog_sql(matches!(tx, SqlExec::Postgres(_))),
             &[SqlValue::from(name)],
         )
-        .await?;
-    Ok(row.and_then(|r| r.i64("ok")).unwrap_or(0) == 1)
+        .await?
+        .is_some())
 }
 
 #[cfg(test)]

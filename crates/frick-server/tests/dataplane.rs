@@ -1347,3 +1347,77 @@ async fn mounted_mcp_respects_write_policies() {
     assert_eq!(rpc["result"]["structuredContent"]["status"], 403);
     server.close().await;
 }
+
+#[tokio::test]
+async fn shared_writes_follow_current_owner_and_grant() {
+    let mut server = TestServer::boot().await;
+    let alice = server.login("user-alice").await;
+    let bob = server.login("user-bob").await;
+    let path = "/objects/OwnedNote/shared";
+    let value = r#"{"body":"initial","ownerUserId":"user-alice"}"#;
+    let changed = r#"{"body":"edited","ownerUserId":"user-alice"}"#;
+    let transfer = r#"{"body":"changed","ownerUserId":"user-bob"}"#;
+    let a = bearer(&alice);
+    let b = bearer(&bob);
+    let owner = &[("Authorization", a.as_str())];
+    let guest = &[("Authorization", b.as_str())];
+    assert_eq!(server.request("PUT", path, owner, value).await.status, 201);
+    assert_eq!(
+        server.request("PUT", path, guest, changed).await.status,
+        403
+    );
+    assert_eq!(
+        server.request("POST", path, guest, transfer).await.status,
+        403
+    );
+    assert_eq!(server.request("DELETE", path, guest, "").await.status, 403);
+    for permission in ["read", "write"] {
+        let body = format!(
+            r#"{{"recordType":"OwnedNote","recordId":"shared","permission":"{permission}"}}"#
+        );
+        assert_eq!(
+            server
+                .request("POST", "/share/invite", guest, &body)
+                .await
+                .status,
+            403
+        );
+        let invite = server.request("POST", "/share/invite", owner, &body).await;
+        let token = serde_json::from_str::<serde_json::Value>(&invite.body).unwrap()["invitation"]
+            ["token"]
+            .clone();
+        let grant = server
+            .request(
+                "POST",
+                "/share/accept",
+                guest,
+                &format!(r#"{{"token":{token}}}"#),
+            )
+            .await;
+        let row = serde_json::from_str::<serde_json::Value>(&grant.body).unwrap();
+        let id = row["grant"]["id"].as_str().unwrap();
+        assert_eq!(
+            server.request("PUT", path, guest, changed).await.status,
+            if permission == "write" { 200 } else { 403 }
+        );
+        assert_eq!(
+            server.request("PUT", path, guest, transfer).await.status,
+            403
+        );
+        assert_eq!(
+            server
+                .request("DELETE", &format!("/share/grants/{id}"), owner, "")
+                .await
+                .status,
+            200
+        );
+        assert_eq!(server.request("PUT", path, guest, value).await.status, 403);
+        assert_eq!(server.request("DELETE", path, guest, "").await.status, 403);
+    }
+    let saved = server.get(path, &alice).await;
+    let row = serde_json::from_str::<serde_json::Value>(&saved.body).unwrap();
+    assert_eq!(row["object"]["body"], "edited");
+    assert_eq!(row["object"]["ownerUserId"], "user-alice");
+    assert_eq!(row["version"], 2);
+    server.close().await;
+}

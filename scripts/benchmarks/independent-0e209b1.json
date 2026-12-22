@@ -1,0 +1,262 @@
+{
+  "formatVersion": 1,
+  "mode": "independent-agent",
+  "cases": [
+    {
+      "case": "groceries",
+      "setupMs": 9,
+      "toolCalls": 29,
+      "frameworkSourceReads": 0,
+      "failures": [],
+      "setup": "passed",
+      "agentRun": "passed",
+      "agentGateSeconds": {
+        "starter": 31.069,
+        "feature": 73.054,
+        "mvp": 149.365,
+        "deploy": 191.362
+      },
+      "copiedInfrastructure": 0,
+      "incorrectAssumptions": 3,
+      "secondAgent": "passed",
+      "notes": [
+        "Offline additions use an app queue. Static site routing via Caddy."
+      ],
+      "extensionToolCalls": 16,
+      "extensionSourceReads": 0,
+      "extensionEvidence": "Legacy rows and aisle changes, offline replay, ordering and restart.",
+      "extensionSeconds": 57.51,
+      "buildTicket": "FR-442",
+      "handoffTicket": "FR-447",
+      "nativeSubscriptions": true,
+      "applicationPolling": false,
+      "customGateway": false,
+      "buildReceipt": {
+        "schemaId": "pantry",
+        "hash": "pantry-0.1.0",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "17166b6c3003eb79ce6be9366c80ab52fe7a1e69319127c6dd768bb7c5c7633c"
+      },
+      "handoffReceipt": {
+        "schemaId": "pantry",
+        "hash": "pantry-0.1.0",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "4e964e48ef835ebbd22baa249229cd6c909e80370e4707ea34af5c908a73dd15"
+      }
+    },
+    {
+      "case": "contractor-crm",
+      "setupMs": 9,
+      "toolCalls": 29,
+      "frameworkSourceReads": 0,
+      "failures": [],
+      "setup": "passed",
+      "agentRun": "passed",
+      "agentGateSeconds": {
+        "starter": 28.233,
+        "feature": 91.858,
+        "mvp": 118.508,
+        "deploy": 134.099
+      },
+      "copiedInfrastructure": 0,
+      "incorrectAssumptions": 3,
+      "secondAgent": "passed",
+      "notes": [
+        "Customer and price protected by leader controls. Viewer and editor price writes denied.",
+        "Pending viewer still sees Accept. Backend-only deployment."
+      ],
+      "extensionToolCalls": 18,
+      "extensionSourceReads": 0,
+      "extensionEvidence": "Optional due dates and preserved accepted amounts. Open-only edit enforced by UI.",
+      "extensionSeconds": 88.795,
+      "buildTicket": "FR-443",
+      "handoffTicket": "FR-448",
+      "nativeSubscriptions": true,
+      "applicationPolling": false,
+      "customGateway": false,
+      "buildReceipt": {
+        "schemaId": "crm",
+        "hash": "crm-0.1.0",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "fd62459d87beeeba058007bfad4d734528e520168f38d405eac67d68295bedf5"
+      },
+      "handoffReceipt": {
+        "schemaId": "crm",
+        "hash": "crm-0.1.0",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "430f6ba747810277af047e6cfc85c37b7798025f3ec2dc67e235b4e1e7cacfa2"
+      }
+    },
+    {
+      "case": "multiplayer-lobby",
+      "setupMs": 9,
+      "toolCalls": 28,
+      "frameworkSourceReads": 0,
+      "failures": [],
+      "setup": "passed",
+      "agentRun": "passed",
+      "agentGateSeconds": {
+        "starter": 34.278,
+        "feature": 80.019,
+        "mvp": 129.074,
+        "deploy": 164.831
+      },
+      "copiedInfrastructure": 0,
+      "incorrectAssumptions": 5,
+      "secondAgent": "passed",
+      "notes": [
+        "Capacity and leader controls enforced. Readiness is collaborative."
+      ],
+      "extensionToolCalls": 14,
+      "extensionSourceReads": 0,
+      "extensionEvidence": "Old room and readiness retained. Prior leader denied start and takeover.",
+      "extensionSeconds": 57.563,
+      "buildTicket": "FR-444",
+      "handoffTicket": "FR-449",
+      "nativeSubscriptions": true,
+      "applicationPolling": false,
+      "customGateway": false,
+      "buildReceipt": {
+        "schemaId": "lobby",
+        "hash": "lobby-0.1.0",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "c3331d0bac684b2a6a156fd86cd04cd70770aec72b345344215a14faf8735795"
+      },
+      "handoffReceipt": {
+        "schemaId": "lobby",
+        "hash": "lobby-0.1.0",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "c3331d0bac684b2a6a156fd86cd04cd70770aec72b345344215a14faf8735795"
+      }
+    },
+    {
+      "case": "inventory",
+      "setupMs": 8,
+      "toolCalls": 26,
+      "frameworkSourceReads": 0,
+      "failures": [],
+      "setup": "passed",
+      "agentRun": "passed",
+      "agentGateSeconds": {
+        "starter": 25.245,
+        "feature": 89.505,
+        "mvp": 139.392,
+        "deploy": 173.39
+      },
+      "copiedInfrastructure": 0,
+      "incorrectAssumptions": 2,
+      "secondAgent": "passed",
+      "notes": [
+        "Custom Node middleware validates movements and uses a service-owned shared document."
+      ],
+      "extensionToolCalls": 18,
+      "extensionSourceReads": 0,
+      "extensionEvidence": "Legacy balances, movements, threshold and restart using existing middleware.",
+      "extensionSeconds": 128.704,
+      "buildTicket": "FR-445",
+      "handoffTicket": "FR-450",
+      "nativeSubscriptions": true,
+      "applicationPolling": false,
+      "customGateway": true,
+      "buildReceipt": {
+        "schemaId": "inventory",
+        "hash": "inventory-0.1.0",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "d480a15c475bfafec00a2b4ceb20cc38faa7ecf76214c478dcfc9e95a8ef95d9"
+      },
+      "handoffReceipt": {
+        "schemaId": "inventory",
+        "hash": "inventory-0.1.0",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "1c0bfccaebdcdcb5d6df88c1875d916f4d8bdb36864d1378018be83eec08bc60"
+      }
+    },
+    {
+      "case": "project-manager",
+      "setupMs": 9,
+      "toolCalls": 37,
+      "frameworkSourceReads": 0,
+      "failures": [],
+      "setup": "passed",
+      "agentRun": "passed",
+      "agentGateSeconds": {
+        "starter": 30.846,
+        "feature": 182.491,
+        "mvp": 226.476,
+        "deploy": 241.564
+      },
+      "copiedInfrastructure": 0,
+      "incorrectAssumptions": 3,
+      "secondAgent": "passed",
+      "notes": [
+        "Backend-only deployment. Disconnect tested with a TCP relay. History editable by writers."
+      ],
+      "extensionToolCalls": 20,
+      "extensionSourceReads": 0,
+      "extensionEvidence": "Milestones with preserved legacy task order, assignment and event history after restart.",
+      "extensionSeconds": 83.309,
+      "buildTicket": "FR-446",
+      "handoffTicket": "FR-451",
+      "nativeSubscriptions": true,
+      "applicationPolling": false,
+      "customGateway": false,
+      "buildReceipt": {
+        "schemaId": "projects",
+        "hash": "projects-0.1.0",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "542fde15baffa865d5fd6274c6487a3a4f56b77f8afa02d3efbf81cf4523d76b"
+      },
+      "handoffReceipt": {
+        "schemaId": "projects",
+        "hash": "projects-0.1.0",
+        "migrations": 26,
+        "imageMatched": true,
+        "tls": true,
+        "authenticatedRead": true,
+        "receiptSha256": "e016535315781b739c04ada5446c2c520d92792853d263ae3815d9191c9e6ca4"
+      }
+    }
+  ],
+  "model": "Codex default (inherited)",
+  "cache": "Precompiled separate Cargo targets, warm npm/pnpm and Chromium caches",
+  "toolBudget": {
+    "build": 95,
+    "extension": 60
+  },
+  "clock": "monotonic seconds from first shell invocation. Excludes dispatch latency.",
+  "platform": "macOS 27.2.1 arm64",
+  "cargo": "1.95.0",
+  "node": "26.0.0",
+  "pnpm": "10.0.0",
+  "python": "3.14.6",
+  "commit": "0e209b1ad21b60a92f531b98482090bcc23ebdf6",
+  "date": "2026-12-21",
+  "localImage": "sha256:855c5424703ea423c3d73779563b998f6f10af0f1605ac9a2d7dbc98c2a54217"
+}

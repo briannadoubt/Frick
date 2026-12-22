@@ -27,12 +27,12 @@
 //!
 //! DEVIATIONS:
 //!  - `pnpm install` is never spawned (the Rust CLI has no pnpm dependency); we
-//!    treat `--install` as a no-op and report it. `--no-install` reports
+//!    refuse explicit installation requests. `--no-install` reports
 //!    `{skipped: true}` exactly like the TS.
-//!  - `--agents` agent-kit installation is unported (no Rust `@fricken/agent-kit`
-//!    counterpart) — passing `--agents` yields a `cli.unsupported` failure.
+//!  - `--agents` installs local guidance and metadata without external packages.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -57,9 +57,10 @@ struct InitOptions {
     app_name: String,
     port: u32,
     version: String,
-    install: bool,
+
     skip_schema_check: bool,
-    agents: bool,
+    settings: Value,
+    extra_files: Vec<(&'static str, String)>,
     mcp: bool,
     /// How the scaffolded Rust crate wires its `frick-*` dependencies.
     crate_deps: CrateDeps,
@@ -72,7 +73,7 @@ fn read_options(parsed: &ParsedArgs) -> Result<InitOptions, CliError> {
         return Err(CliError::usage_with(
             "frick init requires a target <directory>",
             json!({
-                "usage": "frick init <directory> [--name <name>] [--port <port>] [--version <ver>] [--no-install] [--crate-deps path|version] [--no-typescript] [--agents all|codex,claude,cursor] [--mcp]"
+                "usage": "frick init <directory> [--name <name>] [--port <port>] [--version <ver>] [--no-install] [--clients typescript,react,swiftui,android|none] [--storage sqlite|postgres] [--auth password|demo] [--features items,mcp] [--crate-deps git|path|version] [--no-typescript] [--agents all|codex,claude,cursor] [--mcp]"
             }),
         ));
     };
@@ -103,30 +104,41 @@ fn read_options(parsed: &ParsedArgs) -> Result<InitOptions, CliError> {
         _ => "0.1.0".to_string(),
     };
 
-    // `--no-install` (bool) or `--install=false` ⇒ skip install.
-    let no_install = parsed.flag_bool_present("no-install");
-    let install_false = matches!(parsed.flags.get("install"), Some(FlagValue::Bool(false)))
-        || parsed.flag_str("install") == Some("false");
-    let install = !(no_install || install_false);
-
+    if parsed.flag_truthy("install") {
+        return Err(CliError::failure(
+            "cli.unsupported",
+            "Run frick init without --install, then run pnpm install in the app directory",
+        ));
+    }
     let skip_schema_check = parsed.flag_bool_present("skip-schema-check");
-    let agents = agents_requested(parsed.flags.get("agents"));
-    let mcp = parsed.flag_bool_present("mcp") || parsed.flag_str("mcp") == Some("true");
 
-    let crate_deps = resolve_crate_deps(parsed, &version)?;
+    semver::Version::parse(&version)
+        .map_err(|_| CliError::usage("--version must be a semantic version"))?;
+    let crate_deps = resolve_crate_deps(parsed)?;
     // The TS surface is scaffolded by default; `--no-typescript` skips it.
     let typescript = !(parsed.flag_bool_present("no-typescript")
         || parsed.flag_str("typescript") == Some("false")
         || matches!(parsed.flags.get("typescript"), Some(FlagValue::Bool(false))));
 
+    let settings = super::starter::settings(parsed, &app_name, port, typescript)?;
+    let typescript = settings["clients"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|v| v == "typescript" || v == "react"));
+    let mcp = settings["features"]
+        .as_array()
+        .is_some_and(|features| features.contains(&json!("mcp")));
+    let mut extra_files =
+        super::agents::files(parsed.flag_str("agents"), &app_name, port, typescript)?;
+    extra_files.extend(super::starter::files(&settings));
     Ok(InitOptions {
+        settings,
         directory: resolved,
         app_name,
         port,
         version,
-        install,
+
         skip_schema_check,
-        agents,
+        extra_files,
         mcp,
         crate_deps,
         typescript,
@@ -135,17 +147,22 @@ fn read_options(parsed: &ParsedArgs) -> Result<InitOptions, CliError> {
 
 /// Decide how the scaffolded crate depends on `frick-schema` / `frick-codegen`.
 ///
-/// `--crate-deps version[=X]` pins a published registry version (`X`, else the
-/// app version). The default (`--crate-deps path`, or unset) points the
-/// dependencies at the local Frick checkout's `crates/` directory so the
-/// scaffold `cargo build`s today (the crates are not published yet).
-/// `--crates-dir <path>` overrides the auto-detected crates directory.
-fn resolve_crate_deps(parsed: &ParsedArgs, version: &str) -> Result<CrateDeps, CliError> {
-    let mode = parsed.flag_str("crate-deps").unwrap_or("path");
+/// Use the framework release independently of the app schema version.
+fn resolve_crate_deps(parsed: &ParsedArgs) -> Result<CrateDeps, CliError> {
+    let local = parsed.flag_present("crates-dir");
+    let mode = parsed
+        .flag_str("crate-deps")
+        .unwrap_or(if local { "path" } else { "git" });
+    if local && mode != "path" {
+        return Err(CliError::usage("--crates-dir requires path dependencies"));
+    }
     match mode {
-        "version" => Ok(CrateDeps::Version(version.to_string())),
+        "git" => Ok(CrateDeps::Git),
+        "version" => Ok(CrateDeps::Version(env!("CARGO_PKG_VERSION").to_string())),
         other if other.starts_with("version=") => {
-            Ok(CrateDeps::Version(other["version=".len()..].to_string()))
+            let version = semver::Version::parse(&other["version=".len()..])
+                .map_err(|_| CliError::usage("Expected version=<semver>"))?;
+            Ok(CrateDeps::Version(version.to_string()))
         }
         "path" => {
             let crates_dir = parsed
@@ -154,7 +171,7 @@ fn resolve_crate_deps(parsed: &ParsedArgs, version: &str) -> Result<CrateDeps, C
             Ok(CrateDeps::Path(crates_dir.to_string_lossy().into_owned()))
         }
         other => Err(CliError::usage(format!(
-            "--crate-deps must be 'path' or 'version[=<ver>]', got {other:?}"
+            "--crate-deps must be 'git', 'path' or 'version[=<ver>]', got {other:?}"
         ))),
     }
 }
@@ -170,16 +187,6 @@ fn resolve_dir(directory: &str) -> PathBuf {
     }
 }
 
-/// Whether `--agents` requests any harness (mirrors `parseAgentsFlag`'s
-/// non-`undefined` result).
-fn agents_requested(flag: Option<&FlagValue>) -> bool {
-    match flag {
-        None => false,
-        Some(FlagValue::Bool(value)) => *value,
-        Some(FlagValue::Str(value)) => !matches!(value.as_str(), "false" | "none"),
-    }
-}
-
 fn write_file_fresh(path: &Path, body: &str, created: &mut Vec<String>) -> Result<(), CliError> {
     if path.exists() {
         return Err(CliError::refused_with(
@@ -191,7 +198,8 @@ fn write_file_fresh(path: &Path, body: &str, created: &mut Vec<String>) -> Resul
         fs::create_dir_all(parent)
             .map_err(|err| CliError::failure("cli.io", format!("mkdir failed: {err}")))?;
     }
-    fs::write(path, body)
+    fs::File::create_new(path)
+        .and_then(|mut file| file.write_all(body.as_bytes()))
         .map_err(|err| CliError::failure("cli.io", format!("write failed: {err}")))?;
     created.push(path.to_string_lossy().into_owned());
     Ok(())
@@ -220,7 +228,15 @@ fn write_rust_scaffold(
     )?;
     write_file_fresh(
         &dir.join("README.md"),
-        &render_readme_md(init_vars),
+        &format!(
+            "{}{}\n## Local accounts\n\nRun `python3 .frick/local.py --check` to build the app, test two development accounts and shut down. Omit `--check` to keep the server running. PostgreSQL uses a disposable Docker container. Local credentials and SQLite data live under `.frick/local/`. Never commit that directory. Deployment inputs are in `.frick/deploy.json`.\n",
+            if init_vars.react {
+                concat!(include_str!("../starter/shared.md"), "\n")
+            } else {
+                ""
+            },
+            render_readme_md(init_vars)
+        ),
         created,
     )?;
     Ok(())
@@ -267,59 +283,7 @@ fn write_typescript_surface(
     Ok(())
 }
 
-/// `initCommand`.
-pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {
-    let opts = read_options(parsed)?;
-    if opts.agents {
-        return Err(CliError::failure(
-            "cli.unsupported",
-            "frick init --agents (agent-kit installation) is not yet available in the Rust CLI \
-             (no Rust @fricken/agent-kit counterpart)",
-        ));
-    }
-
-    let crate_name = crate_name_from(&opts.app_name);
-    let init_vars = InitVariables {
-        app_name: opts.app_name.clone(),
-        crate_name: crate_name.clone(),
-        schema_id: opts.app_name.clone(),
-        port: opts.port,
-        version: opts.version.clone(),
-        crate_deps: opts.crate_deps.clone(),
-    };
-    let mut created: Vec<String> = Vec::new();
-
-    let dir = &opts.directory;
-    // The Rust crate is the source of truth.
-    write_rust_scaffold(dir, &init_vars, &mut created)?;
-
-    // The TypeScript surface is an optional, non-authoritative convenience.
-    if opts.typescript {
-        let ts_vars = TemplateVariables {
-            app_name: opts.app_name.clone(),
-            port: opts.port,
-            version: opts.version.clone(),
-        };
-        write_typescript_surface(dir, &ts_vars, &mut created)?;
-    }
-
-    let mcp_config: Option<Value> = if opts.mcp {
-        Some(create_mcp_client_config(&McpClientOptions {
-            endpoint: format!("http://127.0.0.1:{}", opts.port),
-            ..McpClientOptions::default()
-        }))
-    } else {
-        None
-    };
-
-    // `--install` would run `pnpm install` in TS; the Rust CLI does not shell
-    // out to pnpm. Report the same `{skipped}` shape either way.
-    let install_record = if opts.install {
-        json!({ "skipped": true, "reason": "pnpm install not run by the Rust CLI" })
-    } else {
-        json!({ "skipped": true })
-    };
-
+fn validate_starter(opts: &InitOptions, init_vars: &InitVariables) -> Result<Value, CliError> {
     let schema_record = if opts.skip_schema_check {
         json!({ "ok": true, "skipped": true })
     } else {
@@ -333,7 +297,83 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
         json!({ "ok": true, "schemaId": schema.schema_id, "schemaHash": schema.hash })
     };
 
+    Ok(schema_record)
+}
+
+/// `initCommand`.
+pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {
+    let opts = read_options(parsed)?;
+    let crate_name = crate_name_from(&opts.app_name);
+    let init_vars = InitVariables {
+        app_name: opts.app_name.clone(),
+        crate_name: crate_name.clone(),
+        schema_id: opts.app_name.clone(),
+        port: opts.port,
+        version: opts.version.clone(),
+        crate_deps: opts.crate_deps.clone(),
+        react: super::starter::selected(&opts.settings, "react"),
+        android: super::starter::selected(&opts.settings, "android"),
+    };
+    let schema_record = validate_starter(&opts, &init_vars)?;
+    let mut created: Vec<String> = Vec::new();
+
+    let dir = &opts.directory;
+    let mut targets = vec!["Cargo.toml", "src/main.rs", ".gitignore", "README.md"];
+    if opts.typescript {
+        targets.extend([
+            "package.json",
+            "tsconfig.json",
+            "frick.config.json",
+            "src/schema.ts",
+            "src/server.ts",
+            "tests/smoke.test.ts",
+        ]);
+    }
+    targets.extend(opts.extra_files.iter().map(|(name, _)| *name));
+    for target in targets {
+        let path = dir.join(target);
+        if path.symlink_metadata().is_ok()
+            || path
+                .ancestors()
+                .skip(1)
+                .take_while(|p| *p != dir)
+                .any(|p| p.is_symlink() || (p.exists() && !p.is_dir()))
+        {
+            return Err(CliError::refused_with(
+                format!("Refusing to overwrite existing file: {}", path.display()),
+                json!({"path":path}),
+            ));
+        }
+    }
+    // The Rust crate is the source of truth.
+    write_rust_scaffold(dir, &init_vars, &mut created)?;
+
+    // The TypeScript surface is an optional, non-authoritative convenience.
+    if opts.typescript {
+        let ts_vars = TemplateVariables {
+            react: super::starter::selected(&opts.settings, "react"),
+            app_name: opts.app_name.clone(),
+            port: opts.port,
+            version: opts.version.clone(),
+        };
+        write_typescript_surface(dir, &ts_vars, &mut created)?;
+    }
+
+    for (file, body) in &opts.extra_files {
+        write_file_fresh(&dir.join(file), body, &mut created)?;
+    }
+    let mcp_config: Option<Value> = if opts.mcp {
+        Some(create_mcp_client_config(&McpClientOptions {
+            endpoint: format!("http://127.0.0.1:{}", opts.port),
+            ..McpClientOptions::default()
+        }))
+    } else {
+        None
+    };
+
+    let install_record = json!({ "skipped": true });
     let deps_kind = match &opts.crate_deps {
+        CrateDeps::Git => "git",
         CrateDeps::Path(_) => "path",
         CrateDeps::Version(_) => "version",
     };
@@ -348,7 +388,12 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
     record.insert("crateName".to_string(), json!(crate_name));
     record.insert("port".to_string(), json!(opts.port));
     record.insert("version".to_string(), json!(opts.version));
+    record.insert(
+        "frameworkVersion".to_string(),
+        json!(env!("CARGO_PKG_VERSION")),
+    );
     record.insert("crateDeps".to_string(), json!(deps_kind));
+    record.insert("starter".into(), opts.settings);
     record.insert("typescript".to_string(), json!(opts.typescript));
     record.insert("created".to_string(), json!(created));
     if let Some(mcp) = mcp_config {

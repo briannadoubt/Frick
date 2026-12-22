@@ -19,18 +19,17 @@
 //! ## Dependency wiring
 //!
 //! The scaffolded `Cargo.toml` depends on `frick-schema` + `frick-codegen`.
-//! Those crates are not (yet) published to crates.io, so the default
-//! [`CrateDeps::Path`] points the dependencies at the Frick repo's crates by
-//! absolute path — this is what makes the scaffold `cargo build` *today* and
-//! keeps the authoring loop real. [`CrateDeps::Version`] instead pins a
-//! registry version for when the crates are published; the generated README
-//! documents the swap.
+//! Default dependencies use the tagged framework repository. Local path
+//! dependencies are opt-in for framework contributors.
 
 use serde_json::json;
 
 /// Template variables for the Rust authoring scaffold.
 #[derive(Debug, Clone)]
 pub struct InitVariables {
+    pub react: bool,
+    /// Emit DTOs in a separate package to coexist with the Android SDK.
+    pub android: bool,
     /// Human/app name (also the schema `name`).
     pub app_name: String,
     /// Cargo package name (a sanitized, crate-name-safe form of `app_name`).
@@ -54,9 +53,9 @@ impl InitVariables {
 /// How the scaffolded crate depends on `frick-schema` / `frick-codegen`.
 #[derive(Debug, Clone)]
 pub enum CrateDeps {
-    /// Absolute path dependencies into the Frick repo's `crates/` (the default
-    /// — the crates are not published, so this is what builds today). Carries
-    /// the absolute path to the `crates/` directory.
+    /// Published framework tag matching the CLI.
+    Git,
+    /// Local framework checkout.
     Path(String),
     /// A published registry version pin (e.g. `"0.4.0"`).
     Version(String),
@@ -67,6 +66,13 @@ impl CrateDeps {
     /// `frick-codegen`.
     fn dependency_lines(&self) -> String {
         match self {
+            Self::Git => {
+                let version = env!("CARGO_PKG_VERSION");
+                let source = format!(
+                    r#"{{ git = "https://github.com/briannadoubt/Frick.git", tag = "{version}", version = "={version}" }}"#
+                );
+                format!("frick-schema = {source}\nfrick-codegen = {source}\n")
+            }
             Self::Path(crates_dir) => {
                 // TOML basic strings: escape backslashes (Windows paths) and quotes.
                 let dir = crates_dir.replace('\\', "\\\\").replace('"', "\\\"");
@@ -76,8 +82,8 @@ impl CrateDeps {
                 )
             }
             Self::Version(version) => format!(
-                "frick-schema = \"{version}\"\n\
-                 frick-codegen = \"{version}\"\n"
+                "frick-schema = \"={version}\"\n\
+                 frick-codegen = \"={version}\"\n"
             ),
         }
     }
@@ -155,7 +161,19 @@ pub fn render_main_rs(vars: &InitVariables) -> String {
     let schema_id = rust_str(&vars.schema_id);
     let version = rust_str(&vars.version);
     let hash = rust_str(&vars.schema_hash());
-    let starter = include_str!("starter_schema.rs");
+    let kotlin = if vars.android {
+        r#"generate_kotlin_artifact(&schema).replacen("package dev.frick.client", "package dev.frick.starter.generated", 1)"#
+    } else {
+        "generate_kotlin_artifact(&schema)"
+    };
+    let mut starter = include_str!("starter_schema.rs").to_owned();
+    // Keep a simple builder chain for the schema edit command.
+    if !vars.react
+        && let Some(start) = starter.find(r#".object("SharedDoc""#)
+        && let Some(end) = starter.find(".build()")
+    {
+        starter.replace_range(start..end, "");
+    }
     let port = vars.port;
     format!(
         "//! Schema authoring entry point for this Frick app.\n\
@@ -197,7 +215,7 @@ pub fn render_main_rs(vars: &InitVariables) -> String {
          \x20   )?;\n\
          \x20   fs::write(\n\
          \x20       generated.join(\"kotlin/FrickGenerated.kt\"),\n\
-         \x20       format!(\"{{}}\\n\", generate_kotlin_artifact(&schema)),\n\
+         \x20       format!(\"{{}}\\n\", {kotlin}),\n\
          \x20   )?;\n\
          \x20   fs::write(\n\
          \x20       generated.join(\"typescript/bindings.ts\"),\n\
@@ -216,6 +234,10 @@ pub fn render_main_rs(vars: &InitVariables) -> String {
          \x20       let mut server = std::process::Command::new(\"frick-server\");\n\
          \x20       server.env(\"FRICK_SCHEMA_PATH\", \"schema.json\");\n\
          \x20       if std::env::var_os(\"FRICK_PORT\").is_none() {{ server.env(\"FRICK_PORT\", \"{port}\"); }}\n\
+         \x20       let starter: serde_json::Value = serde_json::from_str(include_str!(\"../.frick/starter.json\"))?;\n\
+         \x20       server.env(\"FRICK_DB_DRIVER\", starter[\"storage\"].as_str().ok_or(\"missing storage\")?);\n\
+         \x20       let dev = std::env::var(\"FRICK_ENV\").map_or(true, |v| v == \"development\" || v == \"test\");\n\
+         \x20       server.env(\"FRICK_DEMO_AUTH_ENABLED\", (dev && starter[\"auth\"] == \"demo\").to_string());\n\
          \x20       let status = server.status().map_err(|e| format!(\"could not start frick-server (install it from crates/frick-server): {{e}}\"))?;\n\
          \x20       if !status.success() {{ std::process::exit(status.code().unwrap_or(1)); }}\n\
          \x20   }}\n\
@@ -243,7 +265,7 @@ pub fn render_main_rs(vars: &InitVariables) -> String {
 pub fn render_gitignore(_vars: &InitVariables) -> String {
     "/target\n\
      /schema.json\n\
-     /generated\n"
+     /.frick/local/\n/.frick/sdk/\n/android/.gradle/\n/android/build/\n/android/local.properties\n/ios/*.xcodeproj/\n/frick.sqlite*\n/frick-blobs/\n/generated\n/node_modules\n/dist\n"
         .to_string()
 }
 
@@ -254,6 +276,14 @@ pub fn render_readme_md(vars: &InitVariables) -> String {
     let crate_name = &vars.crate_name;
     let port = vars.port;
     let deps_note = match &vars.crate_deps {
+        CrateDeps::Git => {
+            return render_readme_with_version(
+                app_name,
+                crate_name,
+                port,
+                env!("CARGO_PKG_VERSION"),
+            );
+        }
         CrateDeps::Path(_) => {
             "> `Cargo.toml` currently pins `frick-schema` / `frick-codegen` by **path** into your\n\
              > local Frick checkout (those crates are not published yet). When they ship to\n\
@@ -377,6 +407,8 @@ mod tests {
 
     fn vars() -> InitVariables {
         InitVariables {
+            react: false,
+            android: false,
             app_name: "My App".to_string(),
             crate_name: "my-app".to_string(),
             schema_id: "My App".to_string(),
@@ -413,8 +445,8 @@ mod tests {
         let mut v = vars();
         v.crate_deps = CrateDeps::Version("0.4.0".to_string());
         let toml = render_cargo_toml(&v);
-        assert!(toml.contains("frick-schema = \"0.4.0\""));
-        assert!(toml.contains("frick-codegen = \"0.4.0\""));
+        assert!(toml.contains("frick-schema = \"=0.4.0\""));
+        assert!(toml.contains("frick-codegen = \"=0.4.0\""));
         // Version mode must not emit a path-*dependency* (the `[[bin]]
         // path = "src/main.rs"` line is legitimate and unrelated).
         assert!(!toml.contains("{ path ="));
