@@ -9,7 +9,10 @@ if [[ "${FRICK_GRADLE_OFFLINE:-}" == 1 ]]; then gradle+=(--offline); fi
 "${gradle[@]}" -p "$root/apps/android" :frick:publishReleasePublicationToCandidateRepository
 python3 "$root/scripts/check-android-artifacts.py" "$tmp/repository"
 test "$(grep -c 'implementation("dev.frick:' "$app/build.gradle.kts")" -eq 1
-! grep -q 'project(":frick")' "$app/build.gradle.kts"
+if grep -Fq 'project(":frick")' "$app/build.gradle.kts"; then
+  echo "Expected a Maven dependency" >&2
+  exit 1
+fi
 "${gradle[@]}" -p "$app" assembleDebug assembleDebugAndroidTest
 "${gradle[@]}" -p "$app" dependencies --configuration debugRuntimeClasspath > "$tmp/runtime"
 if grep -q 'androidx.compose' "$tmp/runtime"; then echo "Unexpected Compose runtime" >&2; exit 1; fi

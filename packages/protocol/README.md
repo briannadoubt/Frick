@@ -1,5 +1,7 @@
 # @fricken/protocol
 
+For 0.12.0, import `@fricken/client/protocol` from the [single client package](../../docs/distribution.md).
+
 Canonical wire-protocol types, msgpack codecs, schema metadata, and generated artifact helpers for the Frick framework.
 
 This package is the source of truth for the wire contract every Frick client and server speaks. It exports:
@@ -18,7 +20,7 @@ See [`docs/versioning.md`](../../docs/versioning.md) for compatibility rules and
 ## Install
 
 ```sh
-pnpm add @fricken/protocol
+pnpm add @fricken/client
 ```
 
 ## License

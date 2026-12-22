@@ -27,35 +27,13 @@ Swift client for Frick (sync socket, client, SwiftUI streaming, push payloads).
 
 ## Consuming this package
 
-This package is developed here, inside the [Frick monorepo](https://github.com/briannadoubt/Frick)
-at `packages/swift/`. Because SwiftPM cannot resolve a package nested in a
-subdirectory of a repo, it is **published** (subtree-mirrored, with history) to
-a standalone repo whose root is this package:
-
-> **https://github.com/briannadoubt/FrickSwift**
-
-Depend on the published mirror, not on a local checkout of this monorepo:
+Use the repository root for 0.12.0 and later. Select the `FrickSwift`
+and optional `FrickDesign` products from the same dependency.
 
 ```swift
-.package(url: "https://github.com/briannadoubt/FrickSwift.git", from: "0.1.0")
+.package(url: "https://github.com/briannadoubt/Frick.git", exact: "0.12.0")
 ```
 
-In an Xcode project, add it as a remote Swift Package
-(`XCRemoteSwiftPackageReference`) pointing at the same URL.
-
-## Releasing
-
-The mirror is publish-only — never edit it by hand. To cut a release, use the
-monorepo release flow:
-
-```sh
-pnpm release:bump 0.3.0
-git commit -am "chore(release): v0.3.0"
-git push origin HEAD:main
-```
-
-`release-autotag.yml` then pushes the bare `0.3.0` tag. The
-`.github/workflows/publish-swift.yml` workflow builds the package and mirrors
-this subtree to `FrickSwift` (`main` + a matching `0.3.0` tag) via
-`scripts/publish-swift.sh`. The same bare tag also triggers npm and Android
-publishing.
+Develop the SDK here and design components under `packages/design-swift`.
+Run `swift test` from the repository root. See the
+[release runbook](../../docs/release.md) for tagged consumer verification.

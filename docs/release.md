@@ -15,7 +15,7 @@ and Node types in tooling that needs those APIs.
 
 ## Agent-first candidate checks
 
-See the [0.11.0 rehearsal](release-0.11.0.md) for the historical baseline.
+See the [0.12.0 candidate results](release-0.12.0.md) and the [0.11.0 rehearsal](release-0.11.0.md) for the historical baseline.
 
 Release testing must be possible without paying for infrastructure. Use
 local tools and disposable services by default. Only use hosted test

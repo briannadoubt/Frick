@@ -1,10 +1,12 @@
 # `@fricken/devtools`
 
+For 0.12.0, import `@fricken/client/devtools` from the [single client package](../../docs/distribution.md).
+
 An embeddable React panel for inspecting a running Frick app in development. Mount it inside a `<FrickProvider>` tree and you get a floating console that surfaces connection status, the mutation queue, and the live `/_frick/inspect/devtools/events` feed (HTTP requests, sync frames, push deliveries, jobs).
 
 ```tsx
-import { FrickProvider } from "@fricken/react";
-import { FrickDevtools } from "@fricken/devtools";
+import { FrickProvider } from "@fricken/client/react";
+import { FrickDevtools } from "@fricken/client/devtools";
 
 function App() {
   return (
