@@ -290,10 +290,6 @@ createFrickServer({
     ],
     email: {
       minPasswordLength: 12,
-      onPasswordResetRequested: async ({ email, tenantId, token }) => {
-        const resetUrl = `https://app.example/reset-password?token=${token}`;
-        await appMailer.sendPasswordReset({ tenantId, to: email, resetUrl });
-      },
     },
     userObject: {
       type: "User",
@@ -334,9 +330,10 @@ Supported routes:
   enumeration by returning `invalid_credentials` for unknown emails and bad
   passwords, and mints a session for valid credentials.
 - `POST /auth/email/forgot-password` accepts `{ email }`, always returns
-  `{ ok: true }`, and calls `email.onPasswordResetRequested` only when the
-  address exists. The hook receives the raw single-use reset token so app code
-  can compose its own reset URL and dispatch email.
+  `{ ok: true }`, and emails a reset link only when the address exists. The app
+  supplies the page the link opens, at `/auth/email/reset` below
+  `FRICK_PUBLIC_URL` or wherever `EmailRouter::with_password_reset_url` points.
+  See [password-reset links](operations.md#password-reset-links).
 - `POST /auth/email/reset-password` accepts `{ token, password }`, enforces
   `minPasswordLength`, consumes the reset token, changes the password, and
   deletes active sessions for that user.

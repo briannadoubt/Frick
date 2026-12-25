@@ -11,6 +11,8 @@ services:
       FRICK_ALLOWED_ORIGINS: ${FRICK_ALLOWED_ORIGINS:-}
       FRICK_ADMIN_TOKEN: ${FRICK_ADMIN_TOKEN:-}
       FRICK_PUBLIC_URL: ${FRICK_PUBLIC_URL:-}
+      # Set this behind a reverse proxy, or all visitors share one auth limit.
+      FRICK_TRUSTED_PROXIES: ${FRICK_TRUSTED_PROXIES:-}
       FRICK_PLATFORM_EVENTS_DRIVER: sqlite
       FRICK_OTEL_ENABLED: "false"
     ports:

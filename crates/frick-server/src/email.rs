@@ -28,7 +28,7 @@ pub mod resend;
 pub mod router;
 
 pub use resend::ResendEmailAdapter;
-pub use router::EmailRouter;
+pub use router::{EmailRouter, PASSWORD_RESET_PATH, PasswordResetLink, PasswordResetUrlBuilder};
 
 /// A fully-formed outbound message (`FrickEmailMessage`, email/types.ts:25-37).
 #[derive(Debug, Clone, PartialEq, Eq)]

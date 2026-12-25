@@ -7,6 +7,31 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+### Before you upgrade
+
+- **Behind a proxy, set `FRICK_TRUSTED_PROXIES`.** Without it, all visitors now
+  share the proxy's limit for `forgot-password`, `refresh` and the Apple,
+  Google and OIDC sign-ins. List every proxy on the way, such as a CDN and the
+  load balancer behind it. New `frick deploy apply` hosts set it. See
+  [client addresses behind a proxy](docs/operations.md#client-addresses-behind-a-proxy).
+- **If the server sends email, set `FRICK_PUBLIC_URL`** or build the reset link
+  with `EmailRouter::with_password_reset_url`. Otherwise it doesn't start. The
+  app supplies the page the link opens. See
+  [password-reset links](docs/operations.md#password-reset-links).
+
+### Fixes
+
+- Password-reset emails contain a complete link. It was only
+  `/auth/email/reset?token=…`, without a server address, so it couldn't be
+  opened.
+- Visitors can no longer get around the limits for `forgot-password`, `refresh`
+  and the Apple, Google and OIDC sign-ins with an `X-Forwarded-For` or
+  `X-Real-IP` header of their own.
+- `client_ip::trusted_client_ip` returns the last `X-Forwarded-For` entry that
+  isn't a trusted proxy, instead of the first, which visitors can write
+  themselves. It reads repeated header lines and entries with ports, and
+  matches IPv4 proxies on a dual-stack socket.
+
 ## 0.13.0 — 2026-12-22
 
 - Preview schema changes and apply reviewed additive exports with regenerated TypeScript, Swift and Kotlin bindings. Changes that require data transformations are refused. See [schema evolution](docs/schema-evolution.md).

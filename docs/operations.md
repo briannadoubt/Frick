@@ -64,7 +64,7 @@ All variables are optional. Defaults match the runtime mode.
 | `FRICK_ENV`                 | `development`               | `production` (when set)               | One of `development`, `test`, `production`.                          |
 | `FRICK_HOST`                | `127.0.0.1`                 | `0.0.0.0`                             | Host the HTTP server binds to.                                       |
 | `FRICK_PORT`                | `4099`                      | `4099`                                | Integer in `[0, 65535]`. `0` asks the kernel to allocate a port.     |
-| `FRICK_PUBLIC_URL`          | unset                       | unset                                 | Externally-reachable URL; surfaced in the startup log when set.      |
+| `FRICK_PUBLIC_URL`          | unset                       | unset                                 | Externally-reachable `http(s)` URL; surfaced in the startup log when set. Password-reset links start with it, so a server that delivers email requires it unless the app builds the links itself (see "Password-reset links"). |
 | `FRICK_ALLOWED_ORIGINS`     | `["*"]`                     | `[]`                                  | Comma-separated allowlist. Entries may be `*` (allow all), an exact origin (`https://app.example.com`), or a subdomain wildcard (`https://*.example.com`, which matches any subdomain but not the apex `example.com`). Enforced for HTTP preflight and WebSocket upgrades; same-origin/server-to-server requests omit `Origin`. Malformed patterns are rejected at startup. |
 | `FRICK_DB_DRIVER`           | `sqlite`                    | `sqlite`                              | Durable-storage driver selector. One of `sqlite` or `postgres`. `postgres` requires `FRICK_DATABASE_URL` and runs the server against the Postgres-backed `frick-store` driver. |
 | `FRICK_DB_PATH`             | `./frick.sqlite`            | `./frick.sqlite`                      | SQLite path (used by the `sqlite` driver). `":memory:"` is rejected in production. |
@@ -89,8 +89,8 @@ All variables are optional. Defaults match the runtime mode.
 | `FRICK_ADMIN_TOKEN`         | unset                       | unset                                 | Enables `/_frick/admin/*` and production inspection auth. Must be at least 32 chars in production. |
 | `FRICK_IMPLICIT_TENANT_CREATION` | `true`                 | `false`                               | Allows auth routes to create unknown tenants automatically.           |
 | `FRICK_OBJECT_VISIBILITY`   | `ownerScoped`               | `ownerScoped`                         | Object read scoping (FR-235). `ownerScoped` (default): a type with an `ownerUserId` string field is readable only by the owner on list / subscription snapshot / live fan-out, relaxed per-record by sharing grants; types without that field stay tenant-visible. `tenantWide` opts back into legacy allow-all-in-tenant reads. |
-| `FRICK_TRUSTED_PROXIES`     | unset (none)                | unset (none)                          | Comma-separated trusted reverse-proxy CIDRs (or bare IPs), e.g. `10.0.0.0/8,2001:db8::/32` (FR-303). `X-Forwarded-For` is trusted for the client-IP / rate-limit key **only** when the immediate socket peer matches one of these; otherwise the raw peer is used. Empty ⇒ `X-Forwarded-For` is never trusted. Rust app routes read it via `client_ip::trusted_client_ip`. Malformed entries fail boot. |
-| `FRICK_EMAIL_PROVIDER`      | `noop`                      | `noop`                                | Outbound-email provider (FR-271). One of `noop` or `resend`. `noop` (the default) drops messages after logging, so `POST /auth/email/forgot-password` still returns `200` without sending. `resend` wires the live Resend HTTP adapter and additionally requires `FRICK_RESEND_API_KEY` and `FRICK_EMAIL_FROM` (both validated at startup). |
+| `FRICK_TRUSTED_PROXIES`     | unset (none)                | unset (none)                          | Comma-separated trusted reverse-proxy CIDRs (or bare IPs), e.g. `10.0.0.0/8,2001:db8::/32` (FR-303). Set it whenever the server runs behind a proxy: the built-in auth limits for `forgot-password`, `refresh` and the Apple, Google and OIDC sign-ins use it, and without it all visitors share the proxy's limit. See "Client addresses behind a proxy". Malformed entries fail boot. |
+| `FRICK_EMAIL_PROVIDER`      | `noop`                      | `noop`                                | Outbound-email provider (FR-271). One of `noop` or `resend`. `noop` (the default) drops messages after logging, so `POST /auth/email/forgot-password` still returns `200` without sending. `resend` wires the live Resend HTTP adapter and additionally requires `FRICK_RESEND_API_KEY`, `FRICK_EMAIL_FROM` and, unless the app builds its own password-reset links, `FRICK_PUBLIC_URL` (all validated at startup). |
 | `FRICK_RESEND_API_KEY`      | unset                       | unset                                 | Resend API key, sent as `Authorization: Bearer <key>` to `https://api.resend.com/emails`. Required when `FRICK_EMAIL_PROVIDER=resend`; inert otherwise. |
 | `FRICK_EMAIL_FROM`          | unset                       | unset                                 | Default `from:` address for framework auth emails (password reset / verification). Required when `FRICK_EMAIL_PROVIDER=resend`; also used as the email router's `defaultFrom`. |
 | `FRICK_PLATFORM_EVENTS_DRIVER` | `sqlite`                  | `sqlite` unless brokers are set       | One of `memory`, `sqlite`, or `kafka` (FR-275). `sqlite` is durable (over the `platform_events` tables); `memory` is an in-process, single-node queue. `kafka` is recognized as a config value (the Compose profiles set it), but the Kafka/Redpanda runtime adapter is not yet ported — selecting it fails the boot with a clear "not yet ported" error (FR-264). |
@@ -263,6 +263,24 @@ rather than allowed to accumulate unbounded queued data. Auth attempts over
 with a `Retry-After` header for the identity-provider verify and email
 password-reset routes — FR-29).
 
+### Client addresses behind a proxy
+
+Limits that count by client IP use the address the connection comes from.
+When that address is in `FRICK_TRUSTED_PROXIES`, they use the last
+`X-Forwarded-For` entry that isn't in the list, or `X-Real-IP` when the
+request has no `X-Forwarded-For`. Earlier entries are ignored, because
+proxies append to whatever the visitor sent.
+
+- List every proxy between the visitor and the server, such as a CDN and the
+  load balancer behind it. If one is missing, its address is used in place of
+  the visitor's.
+- List only addresses that visitors can't connect from.
+- Each proxy must append to `X-Forwarded-For` or replace it. One that passes
+  the visitor's header through unchanged lets visitors choose their address.
+- `frick deploy apply` configures this for the Caddy proxy it creates.
+
+App routes get the same address from `client_ip::trusted_client_ip`.
+
 ## App-owned HTTP routes
 
 Apps can mount product-owned HTTP handlers with
@@ -347,12 +365,9 @@ for embedders but is not the Rust binary's configuration surface.
   with reason `rateLimited`.
 - `POST /auth/email/forgot-password` accepts `{ email }`, normalizes the email,
   always returns `200 { ok: true }`, and only dispatches when the address maps
-  to a real account. When `email.outbound` is configured with a `resetUrl`
-  builder, the framework composes and sends the reset email through the
-  configured adapter (see "Outbound email" below). The optional
-  `email.onPasswordResetRequested` hook also fires when set — it receives
-  `{ email, userId, tenantId, token, expiresAt }` and coexists with the
-  framework send, so apps can layer extra behavior or take full control.
+  to a real account. The framework composes and sends the reset email through
+  the configured adapter. The app supplies the page its link opens (see
+  "Password-reset links" below).
 - `POST /auth/email/reset-password` accepts `{ token, password }`, enforces the
   email provider's `minPasswordLength`, consumes the single-use reset token,
   updates the password, deletes active sessions for that user, and returns
@@ -375,7 +390,7 @@ verify routes and the email password-reset routes share the built-in
 per-(route, identity/IP) auth-attempt limiter, returning `429
 { "error": "rate_limited", "retryAfterSeconds" }` with a `Retry-After` header
 once `maxAuthAttemptsPerWindow` is exceeded; verify routes bucket by client IP,
-`forgot-password` by email, and `reset-password` by token.
+`forgot-password` by email and client IP, and `reset-password` by token.
 
 The framework supports generic OpenID Connect issuers (above). Frick does not
 terminate SAML assertions in-process; enterprise SAML SSO is supported by
@@ -618,8 +633,9 @@ The provider is selected by config (`FRICK_EMAIL_PROVIDER`):
 - **`resend`.** Wires the live `ResendEmailAdapter`, which `POST`s each message
   to `https://api.resend.com/emails` with `Authorization: Bearer
   $FRICK_RESEND_API_KEY` and a JSON body `{ from, to, subject, html, text }`. It
-  additionally requires `FRICK_RESEND_API_KEY` and `FRICK_EMAIL_FROM` (the
-  default `from:` address); both are validated at startup, so a misconfigured
+  additionally requires `FRICK_RESEND_API_KEY`, `FRICK_EMAIL_FROM` (the
+  default `from:` address) and a password-reset link (see "Password-reset
+  links"); all are validated at startup, so a misconfigured
   `resend` deployment fails fast rather than silently dropping mail. A non-2xx
   response (or a transport error) is surfaced as an `EmailError` the router
   logs — it never aborts the auth flow.
@@ -628,12 +644,39 @@ The provider is selected by config (`FRICK_EMAIL_PROVIDER`):
 FRICK_EMAIL_PROVIDER=resend
 FRICK_RESEND_API_KEY=re_xxxxxxxxxxxxxxxxxxxxxxxx
 FRICK_EMAIL_FROM="Acme <noreply@acme.example>"
+FRICK_PUBLIC_URL=https://app.acme.example
 ```
 
 SES / Postmark / SMTP can be provided out-of-tree by implementing
 `FrickEmailAdapter` and injecting an `EmailRouter` over it through
 `BootSeams::email_router` (the documented injection point; `tests/email_auth.rs`
 uses a `RecordingEmailAdapter` the same way).
+
+### Password-reset links
+
+The link in a password-reset email opens
+`<FRICK_PUBLIC_URL>/auth/email/reset?token=<token>`. **Frick doesn't serve a
+page there. The app supplies it**, for example with a `GET /auth/email/reset`
+route in `BootSeams::app_router`. The page asks for a new password and sends
+`{ token, password }` to `POST /auth/email/reset-password`. Serve it with
+`Referrer-Policy: no-referrer` and `Cache-Control: no-store`, because its
+address contains the token.
+
+If the page is somewhere else, build the link in the app. This also works for
+a link into a native app or a different host for each tenant:
+
+```rust
+let router = EmailRouter::from_config(&config).with_password_reset_url(|link| {
+    // Browsers don't send the part after `#` to servers, so it stays out of logs.
+    format!("https://app.example.com/reset#{}", link.token)
+});
+seams.email_router = Arc::new(router);
+```
+
+A server that delivers email doesn't start without one of the two, or with a
+`FRICK_PUBLIC_URL` that isn't an `http(s)` URL. A server without an email
+provider starts either way. If it has no link to send, `forgot-password` still
+returns `200`, logs `frick.email.password_reset_not_sent` and issues no token.
 
 ## Health vs. ready
 
