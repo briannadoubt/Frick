@@ -11,6 +11,14 @@ use frick_server::{create_frick_server, install_tracing, load_frick_config};
 
 #[tokio::main]
 async fn main() {
+    let mut args = std::env::args_os().skip(1);
+    if matches!(args.next(), Some(flag) if flag == "--version" || flag == "-V")
+        && args.next().is_none()
+    {
+        println!("frick-server {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+
     // Box the boot future: its size grew past clippy's large_futures threshold
     // as BootSeams/AppState gained seams (FR-307/FR-308). Heap-allocating the
     // one-shot startup future is free at this call site.

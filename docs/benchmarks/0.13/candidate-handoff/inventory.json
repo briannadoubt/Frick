@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-539",
+  "scenario": "inventory",
+  "mode": "candidate-handoff",
+  "elapsedSeconds": 78,
+  "passed": true,
+  "tests": ["Recovered existing ledger with A=1 B=3 and three movements", "Playwright owner and writer transfer and conflicting withdrawal, one accepted and one 409", "Threshold 2 flags A only for owner, writer and fresh session with unchanged balances and entries", "Read denied before grant and after revocation", "tsc --noEmit, frick verify generated, cargo test, pnpm test"],
+  "interventions": [],
+  "customInfrastructure": [],
+  "assumptions": ["Leader sets one threshold per ledger, inclusive for each site. Zero or null disables alerts."],
+  "blockers": []
+}

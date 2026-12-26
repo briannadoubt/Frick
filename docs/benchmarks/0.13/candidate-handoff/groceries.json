@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-536",
+  "scenario": "groceries",
+  "mode": "candidate-handoff",
+  "elapsedSeconds": 95,
+  "passed": true,
+  "tests": ["Two Chromium accounts created and shared an apple row before the change and both read it after", "Offline oats with trimmed aisle on both clients after double reconnect and reorder, persisted aisle checked and absent field confirmed on apples", "Purchase and revoked write rejection", "tsc, cargo test, frick verify generated, pnpm test"],
+  "interventions": [],
+  "customInfrastructure": ["Inherited localStorage add queue and Vite proxy unchanged"],
+  "assumptions": ["Approximate wall time including Scope claim and preinstalled dependencies", "Optional aisle on creation in SharedDoc content JSON, no framework schema migration"],
+  "blockers": []
+}

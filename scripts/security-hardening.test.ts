@@ -25,6 +25,16 @@ function workflowActionUses(workflows: string): string[] {
   return Array.from(workflows.matchAll(/^\s*-?\s*uses:\s*([^\s#]+)/gm), (match) => match[1] ?? "");
 }
 
+function expectInOrder(source: string, snippets: string[]): void {
+  let from = 0;
+  for (const snippet of snippets) {
+    const index = source.indexOf(snippet, from);
+    expect(index, `Missing or out of order: ${snippet.trim()}`).toBeGreaterThanOrEqual(0);
+    // Adjacent lines can share a newline.
+    from = index + snippet.trimEnd().length;
+  }
+}
+
 describe("release hardening", () => {
   test("npm pack dry-runs ignore lifecycle scripts and scrub publish tokens", () => {
     const source = read("scripts/release-dry-run.ts");
@@ -84,6 +94,57 @@ describe("release hardening", () => {
     expect(publishAndroid).toContain("'[0-9]+.[0-9]+.[0-9]+'");
     // The Android coordinate must equal the bare release tag.
     expect(publishAndroid).toContain('"${GITHUB_REF_NAME}" != "${frickVersion}"');
+  });
+
+  test("binary uploads are restricted to stable version tags on main", () => {
+    const workflow = read(".github/workflows/cli-binaries.yml");
+    const script = read("scripts/publish-binaries.sh");
+    const [checks = "", publish = "", ...rest] = workflow.split("\n  publish:");
+    expect(rest).toEqual([]);
+    expect(workflowActionUses(workflow).filter((use) => !/@[0-9a-f]{40}$/.test(use))).toEqual([]);
+
+    // Only a version tag push or an explicit dispatch can reach the publish job.
+    expect(checks).toContain("push:\n    tags: ['*.*.*']\n  workflow_dispatch:\n");
+    expect(checks).not.toContain("branches:");
+    expect(checks).not.toContain("pull_request_target");
+
+    // Build jobs run repository code, so they get no write access or release step.
+    expect(checks).toContain("\npermissions:\n  contents: read\n");
+    expect(checks).not.toMatch(/:\s*write\b|write-all/);
+    expect(checks).not.toMatch(/github\.token|secrets\./);
+    expect(checks).not.toMatch(/gh release|bash scripts\/publish-binaries\.sh/);
+    expectInOrder(checks, [
+      "bash scripts/check-install.sh",
+      "./scripts/check-install.ps1",
+      "uses: actions/upload-artifact@",
+    ]);
+
+    // The only write is contents, after every native build and install check passes.
+    expect(publish).toContain("\n    needs: check\n    if: startsWith(github.ref, 'refs/tags/')\n");
+    expect(publish.match(/\S+:\s*write\b|write-all/g)).toEqual(["contents: write"]);
+    expect(workflow).not.toContain("continue-on-error");
+    expect(publish).not.toContain("package-binaries");
+    expect(publish.match(/publish-binaries\.sh|gh release/g)).toEqual(["publish-binaries.sh"]);
+    // The tag pattern also matches prereleases, so these checks must run before publication.
+    expectInOrder(publish, [
+      "set -euo pipefail",
+      '\n          [[ "$GITHUB_REF_NAME" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]\n',
+      `\n          [[ "$GITHUB_REF_NAME" == "$(node -p "require('./packages/client/package.json').version")" ]]\n`,
+      "\n          git merge-base --is-ancestor HEAD origin/main\n",
+      '\n          [[ "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" == "$GITHUB_SHA" ]]\n',
+      'run: bash scripts/publish-binaries.sh "$GITHUB_REF_NAME" dist',
+    ]);
+
+    // The script repeats the stable tag check and never replaces an existing release.
+    expectInOrder(script, [
+      "set -euo pipefail",
+      '[[ "$version" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ && "$GITHUB_REF" == "refs/tags/$version" ]] || exit 1',
+      '[[ "$(tr -d \'\\r\' <"$file.sha256")" == "$(sha256sum "$file")" ]] || exit 1',
+      'gh release create "$version"',
+      "--verify-tag",
+    ]);
+    expect(`${workflow}\n${script}`).not.toMatch(/--clobber|gh release (upload|edit|delete)/);
+    expect(read(".github/workflows/ci.yml")).toContain("bash scripts/check-publish-binaries.sh");
   });
 
   test("Swift CI verifies the tagged root package without write credentials", () => {

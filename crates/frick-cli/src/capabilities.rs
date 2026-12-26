@@ -23,18 +23,28 @@ fn permissions(name: &str, action: Option<&str>) -> &'static [&'static str] {
             "network.listen",
             "secrets.read",
         ],
-        ("deploy", Some("plan")) | ("verify", Some("readiness" | "framework")) => &["files.read"],
+        ("migrate", Some("preview"))
+        | ("deploy", Some("plan"))
+        | ("verify", Some("readiness" | "framework")) => &["files.read"],
         ("deploy" | "capabilities" | "examples" | "explain", _) | ("recipe", Some("list")) => &[],
-        ("change" | "verify" | "recipe", _) | ("schema", Some("generate")) => &[
+        ("migrate", Some("apply"))
+        | ("change" | "verify" | "recipe", _)
+        | ("schema", Some("generate")) => &[
             "files.read",
             "files.write",
             "project.execute",
             "network.dependencies",
         ],
-        ("init" | "scaffold" | "agents", _) | ("schema", Some("export")) => {
-            &["files.read", "files.write"]
-        }
-        ("inspect", Some("app" | "incident")) | ("schema" | "lint" | "context", _) => {
+        ("init", _) => &[
+            "files.read",
+            "files.write",
+            "network.listen",
+            "network.dependencies",
+            "project.execute",
+            "docker.optional",
+        ],
+        ("scaffold" | "agents", _) | ("schema", Some("export")) => &["files.read", "files.write"],
+        ("inspect", Some("app" | "incident" | "local")) | ("schema" | "lint" | "context", _) => {
             &["files.read"]
         }
         ("dashboard", _) => &["network.listen", "network.request"],
@@ -64,8 +74,12 @@ fn contract(name: &str, action: Option<&str>) -> Value {
     let flags:Vec<_>=names.split_whitespace().map(|key|{
         let required=(name=="deploy" && action==Some("plan")) || match key{
             "dry-run" => preview,
-            "names"|"snapshot"|"plan"|"input"|"confirm"|"dev"=>true,
+            "candidate"=>name=="migrate",
+            "against"=>name=="migrate" && action==Some("preview"),
+            "dev"=>name=="reset",
+            "names"|"snapshot"|"plan"|"input"|"confirm"=>true,
             "platform"=>name=="tenants",
+            "tenant-id"|"user-id" if action==Some("local")=>true,
             "tenant-id"|"trace-id"=>action==Some("incident"),
             _=>false,
         };

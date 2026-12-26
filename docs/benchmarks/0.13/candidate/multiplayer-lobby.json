@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-533",
+  "scenario": "multiplayer-lobby",
+  "mode": "candidate",
+  "elapsedSeconds": 152,
+  "passed": true,
+  "tests": ["tsc --noEmit", "Playwright five accounts, private lobby, live readiness, new browser reconnect without duplication, guest start 403, fifth acceptance 403, host start synced. Two successful runs."],
+  "interventions": ["Repeated browser test after source cleanup triggered mid-test Vite reload and timeout."],
+  "customInfrastructure": false,
+  "assumptions": ["Preinstalled local candidate", "Readiness advisory and editable by writers", "Grant acceptance and roster registration are separate writes"],
+  "blockers": []
+}

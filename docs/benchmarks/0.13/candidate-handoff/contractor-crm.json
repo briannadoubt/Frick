@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-537",
+  "scenario": "contractor-crm",
+  "mode": "candidate-handoff",
+  "elapsedSeconds": 125,
+  "passed": true,
+  "tests": ["Original pnpm test:browser before changes", "pnpm build", "frick verify generated", "cargo test", "pnpm test", "CHECK_LEGACY=1 pnpm test:browser with local Frick dev URL: legacy accepted total, editor date set, owner reload and removal, unchanged accepted total across clients, viewer price mutation denied"],
+  "interventions": ["Repeated browser check after concurrent bindings regeneration triggered Vite reload and a sign-in timeout"],
+  "customInfrastructure": [],
+  "assumptions": ["Optional calendar date in shared document JSON, editable on pending estimates only. Trusted editors retain document-level write access."],
+  "blockers": []
+}

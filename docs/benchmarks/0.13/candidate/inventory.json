@@ -1,0 +1,17 @@
+{
+  "ticket": "FR-534",
+  "scenario": "inventory",
+  "mode": "candidate",
+  "elapsedSeconds": 113,
+  "passed": true,
+  "tests": [
+    "pnpm exec tsc --noEmit",
+    "Playwright with two independent Chromium sessions on frick dev. Owner received 10 at A, writer saw 10 and transferred 3 to B. Owner saw 7 and 3.",
+    "Simultaneous withdrawals of 6 returned HTTP 409 and 200. Both sessions saw A=1, B=3 and the same three movements.",
+    "Outside operator could not read the ledger via authenticated GET before grant or after revocation. Live ledger disappeared on revocation."
+  ],
+  "interventions": [],
+  "customInfrastructure": [],
+  "assumptions": ["One product per ledger. Access covers both authorized sites. The second account represents an unauthorized site before admission and after removal."],
+  "blockers": []
+}

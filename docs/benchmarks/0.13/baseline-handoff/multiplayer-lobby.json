@@ -1,0 +1,12 @@
+{
+  "ticket":"FR-528",
+  "scenario":"multiplayer-lobby",
+  "mode":"baseline-handoff",
+  "elapsedSeconds":116,
+  "passed":true,
+  "tests":["Existing two-player room seeded before UI edits, reopened after edits, transferred with readiness retained, former host denied and new host start replicated","pnpm test:browser: five Chromium sessions, capacity, unauthorized start and former host reclaim and start denied with 403, new host reconnect and start on same record URL, live replication","pnpm exec tsc --noEmit","pnpm exec vite build","frick verify generated","cargo test","pnpm test"],
+  "interventions":[],
+  "customInfrastructure":[],
+  "assumptions":["Room owner retains invite authority. Host controls start and transfer.","Roster names and readiness are cooperative."],
+  "blockers":[]
+}

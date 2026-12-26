@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-524",
+  "scenario": "inventory",
+  "mode": "baseline",
+  "elapsedSeconds": 103,
+  "passed": true,
+  "tests": ["pnpm build", "pnpm test:browser on local SQLite with three Chromium accounts", "Receive ten at A, transfer three to B, both see 7 and 3", "Two simultaneous withdrawals of six returned 200 and 409. Both clients saw three movements and balances of 1 and 3", "Outside account and revoked editor denied direct reads and UI access"],
+  "interventions": [],
+  "customInfrastructure": false,
+  "assumptions": ["Each product uses one private starter ledger. Grants cover both A and B. An unauthorized site is a separate account outside this ledger."],
+  "blockers": []
+}

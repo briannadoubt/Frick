@@ -17,6 +17,7 @@ pub(crate) fn options(command: &str, action: Option<&str>) -> (&'static str, usi
         ("verify", Some("readiness")) => ("evidence against initial", 1),
         ("verify", None | Some("app")) => ("all against", 1),
         ("context" | "capabilities", _) => ("", 0),
+        ("inspect", Some("local")) => ("tenant-id user-id limit", 1),
         ("inspect", Some("incident")) => ("input tenant-id trace-id alert-file", 1),
         ("inspect", Some("app"))
         | ("explain" | "schema" | "verify" | "agents", _)
@@ -24,6 +25,8 @@ pub(crate) fn options(command: &str, action: Option<&str>) -> (&'static str, usi
         ("examples", Some(_)) => ("platform", 1),
         ("lint", _) => ("against", 0),
         ("doctor", _) => ("db-path env", 0),
+        ("migrate", Some("apply")) => ("candidate confirm allow-data-loss", 1),
+        ("migrate", Some("preview")) => ("against candidate", 1),
         ("migrate", Some("up")) => ("db-path env confirm-prod", 1),
         ("inspect", Some("diagnostics")) => ("db-path env tenant-id", usize::MAX),
         ("migrate" | "inspect", _) => ("db-path env", 1),
@@ -45,7 +48,7 @@ pub(crate) fn options(command: &str, action: Option<&str>) -> (&'static str, usi
         ("deploy", Some("image")) => ("dry-run tag dockerfile context push", 1),
         ("deploy", Some(_)) => ("dry-run", 1),
         ("init", _) => (
-            "name port version clients storage auth features install no-install skip-schema-check mcp no-typescript typescript agents crate-deps crates-dir",
+            "name port version check dev clients storage auth features install no-install skip-schema-check mcp no-typescript typescript agents crate-deps crates-dir",
             1,
         ),
         ("scaffold", _) => ("directory cwd", 2),
@@ -80,6 +83,7 @@ pub(crate) fn boolean(name: &str) -> bool {
             | "mcp"
             | "no-typescript"
             | "typescript"
+            | "allow-data-loss"
             | "allow-dev"
             | "allow-dev-backup"
             | "allow-dev-restore"

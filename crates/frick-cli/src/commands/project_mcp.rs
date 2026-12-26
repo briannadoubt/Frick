@@ -163,6 +163,11 @@ impl Project {
             ),
             ("frick_context", "Read current project metadata", vec![]),
             (
+                "frick_inspect_local",
+                "Inspect local SQLite record metadata and subscription evidence",
+                vec!["tenantId", "userId"],
+            ),
+            (
                 "frick_incident",
                 "Analyze an inline diagnostic report",
                 vec!["report", "tenantId", "traceId"],
@@ -221,6 +226,7 @@ impl Project {
                     | "frick_capabilities"
                     | "frick_schema"
                     | "frick_incident"
+                    | "frick_inspect_local"
             );
             if !self.permitted(name, read) {
                 continue;
@@ -272,30 +278,13 @@ impl Project {
         }
     }
 
-    fn call(&mut self, name: &str, args: &Value) -> Result<Value, &'static str> {
-        let tool = self
-            .tools()
-            .into_iter()
-            .find(|tool| tool["name"] == name)
-            .ok_or("project.denied")?;
-        let required = tool["inputSchema"]["required"]
-            .as_array()
-            .ok_or("project.invalid")?;
-        if args.as_object().is_none_or(|m| m.len() != required.len())
-            || required
-                .iter()
-                .any(|k| args[k.as_str().unwrap_or_default()].is_null())
-        {
-            return Err("project.invalid");
-        }
+    fn dev_action(&mut self, name: &str, args: &Value) -> Result<Value, &'static str> {
         match name {
-            "frick_local_apply" | "frick_local_snapshot" => self.release_action(name, args),
             "frick_dev_status" => self
                 .session
                 .as_mut()
                 .ok_or("dev.disconnected")?
                 .command("status"),
-            "frick_activity" => Ok(json!({"ok":true,"events":self.audit})),
             "frick_dev_backup" => self
                 .session
                 .as_mut()
@@ -330,12 +319,54 @@ impl Project {
                     Ok(json!({"ok":false,"state":"disconnected","remedy":"Call frick_dev_start"}))
                 }
             },
+            _ => Err("project.denied"),
+        }
+    }
+
+    fn call(&mut self, name: &str, args: &Value) -> Result<Value, &'static str> {
+        let tool = self
+            .tools()
+            .into_iter()
+            .find(|tool| tool["name"] == name)
+            .ok_or("project.denied")?;
+        let required = tool["inputSchema"]["required"]
+            .as_array()
+            .ok_or("project.invalid")?;
+        if args.as_object().is_none_or(|m| m.len() != required.len())
+            || required
+                .iter()
+                .any(|k| args[k.as_str().unwrap_or_default()].is_null())
+        {
+            return Err("project.invalid");
+        }
+        match name {
+            "frick_local_apply" | "frick_local_snapshot" => self.release_action(name, args),
+            name if name.starts_with("frick_dev_") => self.dev_action(name, args),
+            "frick_activity" => Ok(json!({"ok":true,"events":self.audit})),
             "frick_incident" => super::incident::diagnose(
                 &args["report"],
                 args["tenantId"].as_str().unwrap_or_default(),
                 args["traceId"].as_str().unwrap_or_default(),
             )
             .ok_or("project.invalid"),
+            "frick_inspect_local" => {
+                let [tenant, user] = ["tenantId", "userId"].map(|key| {
+                    args[key].as_str().filter(|v| {
+                        !v.is_empty()
+                            && v.len() <= 128
+                            && !v.starts_with('-')
+                            && !v.contains(char::is_control)
+                    })
+                });
+                self.cli(&[
+                    "inspect",
+                    "local",
+                    "--tenant-id",
+                    tenant.ok_or("project.invalid")?,
+                    "--user-id",
+                    user.ok_or("project.invalid")?,
+                ])
+            }
             "frick_context" => self.cli(&["context"]),
             "frick_capabilities" => self.cli(&["capabilities"]),
             "frick_schema" => self.cli(&["schema", "export"]),

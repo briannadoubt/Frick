@@ -85,7 +85,10 @@ pub struct BootSeams {
     /// The outbound-email router (FR-268). Production wires a
     /// [`crate::email::NoopEmailAdapter`] (logs + succeeds); tests inject a
     /// [`crate::email::RecordingEmailAdapter`]; FR-271 will plug a Resend
-    /// adapter here. This is the documented email-seam injection point.
+    /// adapter here. This is the documented email-seam injection point. A router
+    /// that delivers mail needs `FRICK_PUBLIC_URL` or
+    /// [`with_password_reset_url`](crate::email::EmailRouter::with_password_reset_url)
+    /// for its password-reset links, or boot fails.
     pub email_router: Arc<crate::email::EmailRouter>,
     /// JWKS resolver for the Apple/Google id-token verify routes (FR-269).
     /// Production fetches + caches over HTTPS; tests inject a fixed key set so
@@ -496,6 +499,15 @@ async fn build_server(
     state_search: crate::search::SearchRegistry,
     seams: BootSeams,
 ) -> Result<FrickServer, BootError> {
+    // Refuse to start rather than email people password-reset links that can't
+    // be opened.
+    if seams.email_router.delivers() {
+        seams
+            .email_router
+            .password_reset_links(config.public_url.as_deref())
+            .map_err(|error| BootError::Config(crate::config::FrickConfigError(error.message)))?;
+    }
+
     let store = Arc::new(FrickStore::open(store_options(&config, &schema)).await?);
 
     // Push subsystem (FR-265): build the adapter registry (APNs / FCM / Web Push

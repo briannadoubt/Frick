@@ -15,7 +15,7 @@ and Node types in tooling that needs those APIs.
 
 ## Agent-first candidate checks
 
-See the [0.12.0 candidate results](release-0.12.0.md) and the [0.11.0 rehearsal](release-0.11.0.md) for the historical baseline.
+See the [0.13.0 release checks](release-0.13.0.md), the [0.12.0 candidate results](release-0.12.0.md) and the [0.11.0 rehearsal](release-0.11.0.md) for the historical baseline.
 
 Release testing must be possible without paying for infrastructure. Use
 local tools and disposable services by default. Only use hosted test
@@ -31,12 +31,12 @@ alone does not guarantee this. Managed staging is optional.
 ### Rehearse a stable candidate outside the release branch
 
 In a disposable copy of the commit, initialize Git if using an archive.
-Install with `pnpm install --frozen-lockfile`, then run `pnpm release:bump 0.12.0`,
+Install with `pnpm install --frozen-lockfile`, then run `pnpm release:bump 0.13.0`,
 `pnpm build:packages`, `pnpm release:dry-run` and
 `cargo build --locked -p frick-cli -p frick-server`. Keep the default target
 directory and install the Playwright Chromium build used by the starter.
 From the original checkout, run
-`python3 scripts/check-candidate.py /absolute/path/to/copy 0.12.0`.
+`python3 scripts/check-candidate.py /absolute/path/to/copy 0.13.0`.
 Use the intended version in both commands. The probe checks Rust, Android,
 changelog and package alignment, packs one client tarball and installs it in a
 temporary React project. It exercises the build, tests, generated bindings
@@ -150,3 +150,36 @@ On a Mac with Xcode, XcodeGen and the Android CI toolchain, run
 building the staged CLI. This builds the app and test targets against
 local candidate sources. Record runtime tests separately. The check does
 not contact a Swift release mirror or publish packages.
+
+## Native CLI and server assets
+
+The binary workflow tests x86-64 and ARM64 on macOS, Linux and Windows.
+For a local rehearsal from a clean checkout, run the following.
+
+```sh
+version=$(node -p "require('./packages/client/package.json').version")
+out=$(mktemp -d)
+bash scripts/package-binaries.sh "$version" "$out"
+bash scripts/check-install.sh "$version" "$out"
+```
+
+On Windows use PowerShell 7 from the checkout root.
+
+```powershell
+$version = (Get-Content -Raw packages/client/package.json | ConvertFrom-Json).version
+$out = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+./scripts/package-binaries.ps1 $version $out
+./scripts/check-install.ps1 $version $out
+```
+
+A manual stable tag push triggers the binary workflow. Automatic tagging
+explicitly dispatches it at the tag. A branch dispatch only tests the
+builds. The release job verifies ancestry on main and the version, then
+checks all six archives and their checksums before creating a GitHub
+Release. Rehearse the publication checks offline with
+`bash scripts/check-publish-binaries.sh`.
+
+Confirm the twelve assets with `gh release view "$version" --json assets`.
+Follow the [installation guide](authoring.md#prebuilt-tools) from clean
+environments on each host. If a job fails, check existing assets and any
+draft release before retrying. Never replace a released binary in place.

@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-531",
+  "scenario": "groceries",
+  "mode": "candidate",
+  "elapsedSeconds": 125,
+  "passed": true,
+  "tests": ["pnpm exec tsc --noEmit", "Two Chromium accounts using local frick dev: quantity 2 and purchased state live, offline oats add, two reconnects, reorder, one persisted oats row, revocation and current-version edit denied HTTP 404"],
+  "interventions": [],
+  "customInfrastructure": [],
+  "assumptions": ["Prebuilt unpublished 0.13.0 starter", "One tab per account, trusted household writers", "Only adds queue offline using localStorage and stable IDs. Other actions require connectivity."],
+  "blockers": []
+}

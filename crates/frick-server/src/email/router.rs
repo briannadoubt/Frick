@@ -26,12 +26,54 @@ pub struct EmailRouter {
     default_from: Option<String>,
     /// Default `appName` for subjects; falls back to [`DEFAULT_APP_NAME`].
     app_name: Option<String>,
+    /// App-supplied password-reset link builder. `None` ⇒ the link is built
+    /// from `FRICK_PUBLIC_URL`.
+    password_reset_url: Option<PasswordResetUrlBuilder>,
 }
+
+/// Builds the link a password-reset email carries. Registered via
+/// [`EmailRouter::with_password_reset_url`].
+pub type PasswordResetUrlBuilder = Arc<dyn Fn(&PasswordResetLink<'_>) -> String + Send + Sync>;
+
+/// What a password-reset link is built from.
+#[derive(Clone, Copy)]
+#[non_exhaustive]
+pub struct PasswordResetLink<'a> {
+    pub tenant_id: &'a str,
+    /// The raw single-use token (URL-safe base64, so it needs no escaping) that
+    /// the page posts to `/auth/email/reset-password`.
+    pub token: &'a str,
+}
+
+/// Where password-reset links lead, resolved before a token is issued.
+pub(crate) enum PasswordResetLinks<'a> {
+    App(&'a PasswordResetUrlBuilder),
+    /// [`PASSWORD_RESET_PATH`] below `FRICK_PUBLIC_URL`.
+    PublicUrl(reqwest::Url),
+}
+
+impl PasswordResetLinks<'_> {
+    pub(crate) fn link(&self, link: &PasswordResetLink<'_>) -> String {
+        match self {
+            Self::App(build) => build(link),
+            Self::PublicUrl(page) => {
+                let mut url = page.clone();
+                url.query_pairs_mut().append_pair("token", link.token);
+                url.into()
+            }
+        }
+    }
+}
+
+/// The page a password-reset link opens when the app supplies no builder. Frick
+/// serves nothing there: the app does.
+pub const PASSWORD_RESET_PATH: &str = "/auth/email/reset";
 
 /// Inputs for a password-reset email (`PasswordResetEmailOptions`).
 pub struct PasswordResetEmail {
     pub tenant_id: String,
     pub to: String,
+    /// The complete link, server address included.
     pub reset_url: String,
 }
 
@@ -56,7 +98,63 @@ impl EmailRouter {
             adapter,
             default_from,
             app_name,
+            password_reset_url: None,
         }
+    }
+
+    /// Build password-reset links with `build` instead of from
+    /// `FRICK_PUBLIC_URL`, for a page on another host or path, a deep link into
+    /// a native app, or a link per tenant. It must return a complete URL.
+    #[must_use]
+    pub fn with_password_reset_url(
+        mut self,
+        build: impl Fn(&PasswordResetLink<'_>) -> String + Send + Sync + 'static,
+    ) -> Self {
+        self.password_reset_url = Some(Arc::new(build));
+        self
+    }
+
+    /// Where password-reset links lead: the app's builder, else
+    /// [`PASSWORD_RESET_PATH`] below `public_url`.
+    ///
+    /// # Errors
+    /// When there is neither, or `public_url` can't be the start of a link.
+    pub(crate) fn password_reset_links(
+        &self,
+        public_url: Option<&str>,
+    ) -> Result<PasswordResetLinks<'_>, EmailError> {
+        if let Some(build) = &self.password_reset_url {
+            return Ok(PasswordResetLinks::App(build));
+        }
+        let Some(public_url) = public_url else {
+            return Err(EmailError::new(
+                "email.missingResetUrl",
+                "password-reset emails need FRICK_PUBLIC_URL, or a link builder set with \
+                 EmailRouter::with_password_reset_url",
+            ));
+        };
+        let mut page = reqwest::Url::parse(public_url.trim())
+            .ok()
+            .filter(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.query().is_none()
+                    && url.fragment().is_none()
+            })
+            .ok_or_else(|| {
+                EmailError::new(
+                    "email.invalidPublicUrl",
+                    "FRICK_PUBLIC_URL must be an http(s) URL such as https://app.example.com, \
+                     without a query or fragment",
+                )
+            })?;
+        let path = format!("{}{PASSWORD_RESET_PATH}", page.path().trim_end_matches('/'));
+        page.set_path(&path);
+        Ok(PasswordResetLinks::PublicUrl(page))
+    }
+
+    /// Whether password-reset emails reach an adapter that delivers them.
+    pub(crate) fn delivers(&self) -> bool {
+        self.default_from.is_some() && self.adapter.provider() != "noop"
     }
 
     /// A router over the [`super::NoopEmailAdapter`] with no `from:`/`appName`

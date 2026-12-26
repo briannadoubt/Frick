@@ -378,7 +378,7 @@ fn transform(
     ))
 }
 
-fn stage_files(root: &Path, temp: &Path, folder: &str) -> Result<(), CliError> {
+pub(super) fn stage_files(root: &Path, temp: &Path, folder: &str) -> Result<(), CliError> {
     fs::create_dir_all(temp.join(folder)).map_err(io)?;
     for entry in fs::read_dir(root.join(folder)).map_err(io)? {
         let entry = entry.map_err(io)?;
@@ -395,7 +395,7 @@ fn stage_files(root: &Path, temp: &Path, folder: &str) -> Result<(), CliError> {
     Ok(())
 }
 
-fn cargo(temp: &Path, args: &[&str]) -> Result<(), CliError> {
+pub(super) fn cargo(temp: &Path, args: &[&str]) -> Result<(), CliError> {
     let mut cmd = Command::new("cargo");
     // Never reuse the original app binary for a staged schema (or vice versa).
     cmd.env_remove("CARGO_TARGET_DIR")

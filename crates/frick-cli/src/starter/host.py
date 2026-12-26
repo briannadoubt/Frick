@@ -101,6 +101,9 @@ def apply():
         raise RuntimeError()
     step = "network"
     docker("network", "create", name)
+    # Only the proxy joins this network. Trust the visitor addresses it passes
+    # on, or everyone would share its address and one sign-in limit.
+    subnets = docker("network", "inspect", "-f", "{{range .IPAM.Config}}{{.Subnet}},{{end}}", name)
     step = "storage"
     docker("volume", "create", volume)
     step = "server"
@@ -112,6 +115,7 @@ def apply():
         docker("create", "--name", server, "--network", name, "--restart", "unless-stopped",
                "-v", volume + ":/var/lib/frick", "-e", "FRICK_ENV=production",
                "-e", "FRICK_ALLOWED_ORIGINS=" + url, "-e", "FRICK_DEMO_AUTH_ENABLED=false",
+               "-e", "FRICK_TRUSTED_PROXIES=" + subnets.decode().strip(),
                "-e", "FRICK_DB_PATH=/var/lib/frick/app.sqlite", "-e", "FRICK_SCHEMA_PATH=/schema.json",
                "--entrypoint", "sh", image, "-ec",
                'export FRICK_ADMIN_TOKEN="$(cat /admin)" && exec frick-server')

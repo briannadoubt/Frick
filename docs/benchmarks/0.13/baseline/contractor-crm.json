@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-522",
+  "scenario": "contractor-crm",
+  "mode": "baseline",
+  "elapsedSeconds": 83,
+  "passed": true,
+  "tests": ["pnpm exec tsc", "pnpm test:browser (two accounts, viewer price mutation 403, revocation, editor acceptance, live update, reload and verify customer with 12500 cents)", "pnpm test", "cargo test", "frick verify generated"],
+  "interventions": [],
+  "customInfrastructure": [],
+  "assumptions": ["Each estimate embeds customer name and work", "Second account first joins as viewer, then as editor after revocation", "Editors are trusted with full document access"],
+  "blockers": []
+}
