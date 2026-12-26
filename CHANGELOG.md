@@ -7,6 +7,8 @@ documents the stack version and the user-visible changes in that cut.
 
 ## Unreleased
 
+## 0.13.0 — 2026-12-25
+
 ### Before you upgrade
 
 - **Behind a proxy, set `FRICK_TRUSTED_PROXIES`.** Without it, all visitors now
@@ -18,6 +20,16 @@ documents the stack version and the user-visible changes in that cut.
   with `EmailRouter::with_password_reset_url`. Otherwise it doesn't start. The
   app supplies the page the link opens. See
   [password-reset links](docs/operations.md#password-reset-links).
+
+### Added
+
+- Preview schema changes and apply reviewed additive exports with regenerated TypeScript, Swift and Kotlin bindings. Changes that require data transformations are refused. See [schema evolution](docs/schema-evolution.md).
+- CLI and project MCP errors now include shared recovery categories and safe locations for malformed schema files.
+- Inspect local SQLite record metadata and subscription evidence from the CLI or read-only project MCP. Trace local conditional mutation conflicts, denials and worker failures with a shared UUID.
+- Create, install and launch a supervised fullstack starter using `frick init inventory --dev`. Add `--check` for a read-only preflight.
+- Preview local development prerequisites and destination conflicts with `frick init <directory> --check` before creating a project.
+- Install the CLI and standalone server together from versioned macOS, Linux and Windows release assets for ARM64 and x86-64. See [prebuilt tools](docs/authoring.md#prebuilt-tools).
+- Check the installed CLI or standalone server with `frick --version` or `frick-server --version`. Both accept `-V` outside a project.
 
 ### Fixes
 
@@ -31,16 +43,6 @@ documents the stack version and the user-visible changes in that cut.
   isn't a trusted proxy, instead of the first, which visitors can write
   themselves. It reads repeated header lines and entries with ports, and
   matches IPv4 proxies on a dual-stack socket.
-
-## 0.13.0 — 2026-12-22
-
-- Preview schema changes and apply reviewed additive exports with regenerated TypeScript, Swift and Kotlin bindings. Changes that require data transformations are refused. See [schema evolution](docs/schema-evolution.md).
-- CLI and project MCP errors now include shared recovery categories and safe locations for malformed schema files.
-- Inspect local SQLite record metadata and subscription evidence from the CLI or read-only project MCP. Trace local conditional mutation conflicts, denials and worker failures with a shared UUID.
-- Create, install and launch a supervised fullstack starter using `frick init inventory --dev`. Add `--check` for a read-only preflight.
-- Preview local development prerequisites and destination conflicts with `frick init <directory> --check` before creating a project.
-- Install the CLI and standalone server together from versioned macOS, Linux and Windows release assets for ARM64 and x86-64. See [prebuilt tools](docs/authoring.md#prebuilt-tools).
-- Check the installed CLI or standalone server with `frick --version` or `frick-server --version`. Both accept `-V` outside a project.
 
 ## 0.12.0 — 2026-12-22
 
