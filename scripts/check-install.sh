@@ -9,7 +9,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 mkdir tools assets
 cp "$dist"/frick-"$version"-*.tar.gz* assets/
-for tool in bash uname mkdir mktemp shasum tar chmod mv cmp ln rm rmdir cp; do
+for tool in bash uname mkdir mktemp shasum tar gzip chmod mv cmp ln rm rmdir cp; do
   ln -s "$(command -v "$tool")" tools/"$tool"
 done
 cat >tools/curl <<'STUB'
