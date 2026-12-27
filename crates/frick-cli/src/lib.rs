@@ -84,7 +84,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "migrate",
         summary: "Manage framework migrations",
-        subcommands: &["status", "up"],
+        subcommands: &["status", "up", "preview", "apply"],
     },
     CommandSpec {
         name: "doctor",
@@ -94,7 +94,15 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "inspect",
         summary: "Inspect runtime state from the local DB",
-        subcommands: &["app", "server", "db", "jobs", "diagnostics", "incident"],
+        subcommands: &[
+            "app",
+            "server",
+            "db",
+            "jobs",
+            "diagnostics",
+            "incident",
+            "local",
+        ],
     },
     CommandSpec {
         name: "reset",
@@ -142,7 +150,7 @@ const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "init",
-        summary: "Scaffold a new Frick application at the given directory",
+        summary: "Scaffold an app, optionally install and launch it with --dev",
         subcommands: &[],
     },
     CommandSpec {
@@ -203,6 +211,12 @@ async fn dispatch(
     stderr: &mut dyn std::io::Write,
     standalone: bool,
 ) -> i32 {
+    if matches!(argv, [flag] if flag == "--version" || flag == "-V") {
+        return match writeln!(stdout, "frick {}", env!("CARGO_PKG_VERSION")) {
+            Ok(()) => EXIT_OK,
+            Err(_) => 1,
+        };
+    }
     let parsed = parse_args(argv);
     let mut out = Output {
         mode: resolve_output_mode(&parsed),
@@ -245,7 +259,7 @@ async fn dispatch(
         "tenants" => commands::tenants::tenants_command(&child, &mut out).await,
         "dev" => commands::dev::dev_command(&child, &mut out, standalone),
         "deploy" => commands::deploy::deploy_command(&child, &mut out),
-        "init" => commands::init::init_command(&child, &mut out),
+        "init" => commands::init::init_command(&child, &mut out, standalone),
         "scaffold" => commands::scaffold::scaffold_command(&child, &mut out),
         "dashboard" => commands::dashboard::dashboard_command(&child, &mut out).await,
         "mcp" => commands::mcp::mcp_command(&child, &mut out).await,

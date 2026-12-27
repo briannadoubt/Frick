@@ -609,8 +609,7 @@ the configured field mapping, calls `onFirstSignIn` so the app can choose the
 tenant and optional user id, and mints a normal bearer session. Email/password
 signup stores password credentials through the server account store and
 normalizes email handles to lowercase. Password reset requests always return a
-generic success response, call the app-owned `onPasswordResetRequested` hook
-only for known accounts, store reset tokens only as SHA-256 hashes, expire them
+generic success response, send a reset email only for known accounts, store reset tokens only as SHA-256 hashes, expire them
 after 60 minutes, and consume them on first successful use. A completed reset
 updates the stored password hash and deletes active sessions for that user.
 Apple `consent-revoked` and `account-delete` notifications set the mapped
@@ -623,8 +622,11 @@ password/dev-login sessions, not a separate fixed 30-day value — and the
 provider verify routes plus the email password-reset routes share the same
 per-(route, identity/IP) auth-attempt limiter the password-login routes use
 (FR-29), so an attacker cannot sidestep the password-login ceiling by hammering
-a provider or reset route. Verify routes bucket by client IP; `forgot-password`
-buckets by email; `reset-password` by token. Tripping the limit returns `429`
+a provider or reset route. Verify routes and `refresh` bucket by client IP;
+`forgot-password` by email and client IP; `reset-password` by token. Forwarded
+headers set the client IP only when they come from a proxy in
+`FRICK_TRUSTED_PROXIES`, and only as far as its last untrusted hop, so a visitor
+cannot pick an address. Tripping the limit returns `429`
 with a `Retry-After` header.
 
 SAML 2.0 SP routing is also supported via `identityProviders.saml` (FR-31).

@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-527",
+  "scenario": "contractor-crm",
+  "mode": "baseline-handoff",
+  "elapsedSeconds": 73,
+  "passed": true,
+  "tests": ["Original Chromium workflow before changes", "pnpm exec tsc --noEmit", "CHECK_LEGACY=1 pnpm test:browser passed legacy undated acceptance, viewer rejection, two-session date set/clear/reset, acceptance at unchanged 12500 cents, read-only date and reload"],
+  "interventions": [],
+  "customInfrastructure": [],
+  "assumptions": ["Pending means open", "Optional calendar date in existing shared JSON", "Trusted editors as in original UI"],
+  "blockers": []
+}

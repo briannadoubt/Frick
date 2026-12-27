@@ -61,6 +61,17 @@ pub fn dev_command(
             json!({"executed":false,"previewFlag":"--dry-run"}),
         ));
     };
+    supervise(&root, profile, web, check, standalone, out)
+}
+
+pub(super) fn supervise(
+    root: &std::path::Path,
+    profile: &str,
+    web: bool,
+    check: bool,
+    standalone: bool,
+    out: &mut Output,
+) -> Result<i32, CliError> {
     let mut command = Command::new("python3");
     command.current_dir(root).args([
         "-I",

@@ -9,7 +9,7 @@ React bindings, Swift SDK, and Kotlin SDK stay TypeScript/Swift/Kotlin under
 
 ## Choose a client
 
-The 0.12.0 candidate uses one Frick dependency per platform. Install
+Frick uses one Frick dependency per platform. Install
 `@fricken/client` for JavaScript, select products from this repository in
 SwiftPM, or use `dev.frick:frick-client` in Gradle. See the
 [installation and migration guide](docs/distribution.md) for optional UI
@@ -17,7 +17,12 @@ dependencies and the transition from 0.11.x.
 
 ## Start a new app
 
-Install this branch’s CLI and server from the checkout. The generated app uses the matching released framework tag. See [App authoring](./docs/authoring.md) for local development.
+With the 0.13 tools installed, run `frick init inventory --dev` in a trusted
+parent directory for a supervised React and SQLite starter. Add `--check`
+to inspect prerequisites first. See [authoring](docs/authoring.md) for
+dependencies and the [schema upgrade guide](docs/schema-evolution.md) for changes.
+
+For releases with [prebuilt binaries](docs/authoring.md#prebuilt-tools), install both tools without compiling Rust. For 0.12.0 or a source build, install this branch’s CLI and server from the checkout. The generated app uses the matching released framework tag. See [App authoring](./docs/authoring.md) for local development.
 
 ```sh
 cargo install --locked --path crates/frick-cli

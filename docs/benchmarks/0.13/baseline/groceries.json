@@ -1,0 +1,12 @@
+{
+  "ticket":"FR-521",
+  "scenario":"groceries",
+  "mode":"baseline",
+  "elapsedSeconds":100,
+  "passed":true,
+  "tests":["TypeScript noEmit","Playwright two isolated Chromium accounts, private join, live quantity 2 and purchase, offline addition, two online transitions, one oats row on each client, reorder, revoke and mutation replay denied HTTP 404. Passed three runs."],
+  "interventions":["Changed Playwright checkbox check to click and waited for remote confirmation after first test failed."],
+  "customInfrastructure":["App-local sessionStorage queue for additions with stable row IDs and online event retry. Starter shared documents and Vite proxy."],
+  "assumptions":["Offline support covers additions while the tab stays open. Other edits require connectivity.","Reconnect tested via browser network emulation, no forced WebSocket teardown."],
+  "blockers":[]
+}

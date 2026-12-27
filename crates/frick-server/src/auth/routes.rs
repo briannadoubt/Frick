@@ -36,7 +36,9 @@ use crate::auth::verify::{
     verify_id_token,
 };
 use crate::auth_lifecycle::{AuthFullName, AuthIdentity, AuthSessionContext, FirstSignInContext};
-use crate::auth_routes::{client_ip, mint_session, new_request_id, now_ms, precheck, random_token};
+use crate::auth_routes::{
+    Peer, client_ip, mint_session, new_request_id, now_ms, precheck, random_token,
+};
 use crate::error::ServerError;
 use crate::http::{AppState, no_store_headers, respond_error};
 use crate::principal::DEFAULT_TENANT_ID;
@@ -116,6 +118,7 @@ struct OidcVerifyBody {
 /// `POST /auth/apple/verify`.
 async fn apple_verify(
     State(ctx): State<ProviderCtx>,
+    peer: Peer,
     headers: HeaderMap,
     Json(body): Json<AppleVerifyBody>,
 ) -> Response {
@@ -136,7 +139,14 @@ async fn apple_verify(
 
     // Shared AuthLimiter (label "apple-verify") keyed by client IP — the
     // identityToken isn't a stable per-user identifier yet (TS FR-29).
-    if let Err(error) = precheck(state, "apple-verify", &tenant_id, &client_ip(&headers), now).await
+    if let Err(error) = precheck(
+        state,
+        "apple-verify",
+        &tenant_id,
+        &client_ip(state, &headers, &peer),
+        now,
+    )
+    .await
     {
         return respond_error(&error, &request_id);
     }
@@ -187,6 +197,7 @@ async fn apple_verify(
 /// `POST /auth/google/verify`.
 async fn google_verify(
     State(ctx): State<ProviderCtx>,
+    peer: Peer,
     headers: HeaderMap,
     Json(body): Json<GoogleVerifyBody>,
 ) -> Response {
@@ -207,7 +218,7 @@ async fn google_verify(
         state,
         "google-verify",
         &tenant_id,
-        &client_ip(&headers),
+        &client_ip(state, &headers, &peer),
         now,
     )
     .await
@@ -277,6 +288,7 @@ async fn google_verify(
 async fn oidc_verify(
     State(ctx): State<ProviderCtx>,
     Path(id): Path<String>,
+    peer: Peer,
     headers: HeaderMap,
     Json(body): Json<OidcVerifyBody>,
 ) -> Response {
@@ -299,7 +311,14 @@ async fn oidc_verify(
     // Shared AuthLimiter (label "oidc-verify:<id>") keyed by client IP — the
     // id-token isn't a stable per-user identifier yet (TS FR-29).
     let limiter_label = format!("oidc-verify:{id}");
-    if let Err(error) = precheck(state, &limiter_label, &tenant_id, &client_ip(&headers), now).await
+    if let Err(error) = precheck(
+        state,
+        &limiter_label,
+        &tenant_id,
+        &client_ip(state, &headers, &peer),
+        now,
+    )
+    .await
     {
         return respond_error(&error, &request_id);
     }
@@ -1499,6 +1518,39 @@ mod tests {
         )
         .await;
         assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+        srv.close().await;
+    }
+
+    #[tokio::test]
+    async fn provider_limits_ignore_addresses_claimed_by_an_untrusted_peer() {
+        use tower::ServiceExt;
+        let mut config = test_config();
+        config.limits.max_auth_attempts_per_window = 2;
+        let mut srv = create_frick_server(config, frick_protocol::foundation_schema())
+            .await
+            .unwrap();
+        let router = provider_auth_router(Arc::clone(&srv.state), provider());
+        for path in [
+            "/auth/apple/verify".to_string(),
+            "/auth/google/verify".to_string(),
+            format!("/auth/oidc/{OIDC_ID}/verify"),
+        ] {
+            let mut statuses = Vec::new();
+            // The last request comes from another address.
+            for (n, peer) in [(1, 7), (2, 7), (3, 7), (4, 8)] {
+                let peer = std::net::SocketAddr::from(([198, 51, 100, peer], 50_000));
+                let request = axum::http::Request::post(&path)
+                    .header("content-type", "application/json")
+                    .header("x-forwarded-for", format!("203.0.113.{n}"))
+                    .header("x-real-ip", format!("203.0.113.{n}"))
+                    .extension(axum::extract::ConnectInfo(peer))
+                    .body(axum::body::Body::from("{}"))
+                    .unwrap();
+                let response = router.clone().oneshot(request).await.unwrap();
+                statuses.push(response.status().as_u16());
+            }
+            assert_eq!(statuses, [400, 400, 429, 400], "{path}");
+        }
         srv.close().await;
     }
 }

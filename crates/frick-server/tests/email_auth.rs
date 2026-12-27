@@ -19,9 +19,10 @@ use std::sync::Arc;
 use frick_server::auth_lifecycle::{
     AuthLifecycle, AuthLifecycleOutcome, AuthSessionContext, FirstSignInContext,
 };
-use frick_server::email::RecordingEmailAdapter;
+use frick_server::client_ip::IpCidr;
+use frick_server::email::{EmailMessage, RecordingEmailAdapter};
 use frick_server::{
-    BootSeams, FrickConfig, FrickServer, ServerError, create_frick_server,
+    BootError, BootSeams, EmailRouter, FrickConfig, FrickServer, ServerError, create_frick_server,
     create_frick_server_with_seams,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -68,23 +69,37 @@ fn test_config() -> FrickConfig {
     frick_server::config::load_frick_config(&env).unwrap()
 }
 
-/// Boot a server with a recording email adapter; returns the running server +
-/// a handle to the captured messages.
-async fn boot() -> (FrickServer, RecordingEmailAdapter) {
-    let recorder = RecordingEmailAdapter::new();
-    let mut seams = BootSeams::production();
-    // Inject the recorder behind a router with a real `from:` so the
-    // password-reset helper actually formats + sends (rather than reporting
-    // missingFrom). This is the FR-271 plug point.
-    seams.email_router = Arc::new(frick_server::EmailRouter::new(
+/// A router over `recorder` with a real `from:`, so the password-reset helper
+/// actually formats + sends (rather than reporting missingFrom).
+fn recording_router(recorder: &RecordingEmailAdapter) -> EmailRouter {
+    EmailRouter::new(
         Arc::new(recorder.clone()),
         Some("noreply@frick.test".to_string()),
         Some("Frick".to_string()),
-    ));
-    let mut server =
-        create_frick_server_with_seams(test_config(), frick_protocol::foundation_schema(), seams)
-            .await
-            .unwrap();
+    )
+}
+
+/// Construct (without listening) a server that sends through `router`.
+async fn create(config: FrickConfig, router: EmailRouter) -> Result<FrickServer, BootError> {
+    let mut seams = BootSeams::production();
+    // This is the FR-271 plug point.
+    seams.email_router = Arc::new(router);
+    create_frick_server_with_seams(config, frick_protocol::foundation_schema(), seams).await
+}
+
+/// Boot a server with a recording email adapter; returns the running server +
+/// a handle to the captured messages.
+async fn boot() -> (FrickServer, RecordingEmailAdapter) {
+    boot_with(|_| {}).await
+}
+
+/// [`boot`] with the config adjusted first.
+async fn boot_with(adjust: impl FnOnce(&mut FrickConfig)) -> (FrickServer, RecordingEmailAdapter) {
+    let recorder = RecordingEmailAdapter::new();
+    let mut config = test_config();
+    config.public_url = Some("https://app.example.com".to_string());
+    adjust(&mut config);
+    let mut server = create(config, recording_router(&recorder)).await.unwrap();
     server.listen().await.unwrap();
     (server, recorder)
 }
@@ -544,7 +559,8 @@ async fn forgot_password_throttle_keys_on_email_and_ip() {
     // IP, so one attacker IP can exhaust only its own (email, ip) bucket and
     // cannot lock out the victim's own (email, victim-ip) requests. With the
     // default 30/window cap, draining one IP must not 429 a different IP.
-    let (mut server, _recorder) = boot().await;
+    // The test connects over loopback, which stands in for a trusted proxy.
+    let (mut server, _recorder) = boot_with(trust_loopback).await;
     let port = server.port();
 
     // Hammer from one IP up to the cap.
@@ -575,5 +591,166 @@ async fn forgot_password_throttle_keys_on_email_and_ip() {
         "victim from a different IP must not be locked out: {victim_body}"
     );
 
+    server.close().await;
+}
+
+fn trust_loopback(config: &mut FrickConfig) {
+    config.trusted_proxies = vec![IpCidr::parse("127.0.0.1").unwrap()];
+}
+
+/// Sign `email` up, ask for a reset, and return the one email that was sent.
+async fn reset_email(server: &FrickServer, recorder: &RecordingEmailAdapter) -> EmailMessage {
+    let account = r#"{"email":"link@example.com","password":"correct-horse"}"#;
+    let (status, body) = post(server.port(), "/auth/email/signup", account).await;
+    assert_eq!(status, 201, "signup body: {body}");
+    let (status, body) = post(
+        server.port(),
+        "/auth/email/forgot-password",
+        r#"{"email":"link@example.com"}"#,
+    )
+    .await;
+    assert_eq!(status, 200, "forgot-password body: {body}");
+    let mut sent = recorder.sent();
+    assert_eq!(sent.len(), 1, "exactly one reset email expected: {sent:?}");
+    sent.remove(0)
+}
+
+#[tokio::test]
+async fn reset_link_is_absolute_from_the_public_url() {
+    for (public_url, link) in [
+        (
+            "https://app.example.com",
+            "https://app.example.com/auth/email/reset?token=",
+        ),
+        // A base path is kept, and a trailing slash isn't doubled.
+        (
+            "https://example.com/app/",
+            "https://example.com/app/auth/email/reset?token=",
+        ),
+    ] {
+        let (mut server, recorder) =
+            boot_with(|config| config.public_url = Some(public_url.to_string())).await;
+        let email = reset_email(&server, &recorder).await;
+        assert!(
+            email
+                .text
+                .starts_with(&format!("Reset your password: {link}")),
+            "{}",
+            email.text
+        );
+        let html = email.html.unwrap();
+        assert!(html.contains(&format!("href=\"{link}")), "{html}");
+        server.close().await;
+    }
+}
+
+#[tokio::test]
+async fn app_builds_its_own_reset_link() {
+    // The builder wins over the public URL, and works without one.
+    for public_url in [None, Some("https://app.example.com".to_string())] {
+        let recorder = RecordingEmailAdapter::new();
+        let mut config = test_config();
+        config.public_url = public_url;
+        let router = recording_router(&recorder).with_password_reset_url(|link| {
+            format!("myapp://{}/reset#{}", link.tenant_id, link.token)
+        });
+        let mut server = create(config, router).await.unwrap();
+        server.listen().await.unwrap();
+        let email = reset_email(&server, &recorder).await;
+        assert!(
+            email
+                .text
+                .starts_with("Reset your password: myapp://_default/reset#"),
+            "{}",
+            email.text
+        );
+        server.close().await;
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_emails_refuses_to_start_without_a_working_reset_link() {
+    for public_url in [
+        None,
+        Some("app.example.com"),
+        Some("localhost:4099"),
+        Some("/app"),
+        Some("https://"),
+        Some("https://app.example.com/?a=b"),
+        Some("https://app.example.com/#/app"),
+    ] {
+        let mut config = test_config();
+        config.public_url = public_url.map(str::to_string);
+        let router = recording_router(&RecordingEmailAdapter::new());
+        let Err(error) = create(config, router).await else {
+            panic!("{public_url:?} must be refused");
+        };
+        assert!(matches!(error, BootError::Config(_)), "{error}");
+        assert!(error.to_string().contains("FRICK_PUBLIC_URL"), "{error}");
+    }
+
+    // The same when the provider comes from the environment.
+    let mut config = test_config();
+    config.email_provider = frick_server::EmailProvider::Resend;
+    config.resend_api_key = Some("re_test_key".to_string());
+    config.email_from = Some("noreply@frick.test".to_string());
+    let schema = frick_protocol::foundation_schema();
+    assert!(
+        create_frick_server(config.clone(), schema.clone())
+            .await
+            .is_err()
+    );
+    config.public_url = Some("https://app.example.com".to_string());
+    assert!(create_frick_server(config, schema).await.is_ok());
+}
+
+/// Send 40 requests (the cap is 30), each claiming another address through
+/// `forwarded`, and return the last status.
+async fn hammer(port: u16, path: &str, body: &str, forwarded: impl Fn(u8) -> String) -> u16 {
+    let mut last = 0;
+    for n in 0..40 {
+        let claimed = forwarded(n);
+        let headers = [
+            ("x-forwarded-for", claimed.as_str()),
+            ("x-real-ip", claimed.as_str()),
+        ];
+        last = post_with_headers(port, path, body, &headers).await.0;
+    }
+    last
+}
+
+const LIMITED_BY_ADDRESS: [(&str, &str); 2] = [
+    (
+        "/auth/email/forgot-password",
+        r#"{"email":"victim@example.com"}"#,
+    ),
+    ("/auth/refresh", r#"{"refreshToken":"guess"}"#),
+];
+
+#[tokio::test]
+async fn forwarded_headers_from_an_untrusted_peer_do_not_escape_the_limits() {
+    let (mut server, _recorder) = boot().await;
+    for (path, body) in LIMITED_BY_ADDRESS {
+        let last = hammer(server.port(), path, body, |n| format!("203.0.113.{n}")).await;
+        assert_eq!(last, 429, "{path}");
+    }
+    server.close().await;
+}
+
+#[tokio::test]
+async fn entries_sent_through_an_appending_proxy_do_not_escape_the_limits() {
+    let (mut server, _recorder) = boot_with(trust_loopback).await;
+    for (path, body) in LIMITED_BY_ADDRESS {
+        // The visitor made up the first entry. The proxy appended the second.
+        let last = hammer(server.port(), path, body, |n| {
+            format!("203.0.113.{n}, 198.51.100.7")
+        })
+        .await;
+        assert_eq!(last, 429, "{path}");
+        // Someone else behind the same proxy has their own limit.
+        let other = [("x-forwarded-for", "198.51.100.8")];
+        let (status, _) = post_with_headers(server.port(), path, body, &other).await;
+        assert_ne!(status, 429, "{path}");
+    }
     server.close().await;
 }

@@ -47,6 +47,8 @@ services:
       FRICK_ALLOWED_ORIGINS: ${FRICK_ALLOWED_ORIGINS:-}
       FRICK_ADMIN_TOKEN: ${FRICK_ADMIN_TOKEN:-}
       FRICK_PUBLIC_URL: ${FRICK_PUBLIC_URL:-}
+      # Set this behind a reverse proxy, or all visitors share one auth limit.
+      FRICK_TRUSTED_PROXIES: ${FRICK_TRUSTED_PROXIES:-}
       # The Kafka platform-events driver is not yet ported to the Rust server
       # (FR-275 ships memory + sqlite; kafka fails fast at boot). Use sqlite
       # until the Kafka driver lands; the redpanda service below stays for when

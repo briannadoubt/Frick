@@ -4,11 +4,12 @@
 //! no-store cache headers, run the tenant pre-check and the fixed-window
 //! auth-attempt limiter, and mint sessions with a 32-byte base64url token.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, Extension, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -23,7 +24,8 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::auth_lifecycle::{AuthIdentity, AuthSessionContext, FirstSignInContext};
-use crate::email::router::PasswordResetEmail;
+use crate::client_ip::trusted_client_ip;
+use crate::email::router::{PasswordResetEmail, PasswordResetLink};
 use crate::error::{LimitKind, ServerError};
 use crate::extract::session_token_from_headers;
 use crate::gateway::CloseTarget;
@@ -661,6 +663,7 @@ async fn email_login(State(state): State<AppState>, Json(body): Json<EmailLoginB
 /// IP can't exhaust a victim's reset bucket.
 async fn email_forgot_password(
     State(state): State<AppState>,
+    peer: Peer,
     headers: HeaderMap,
     Json(body): Json<ForgotPasswordBody>,
 ) -> Response {
@@ -679,19 +682,36 @@ async fn email_forgot_password(
     // client IP, so an attacker IP drains only its own (email, ip) bucket and
     // can't lock out the victim's legitimate (email, victim-ip) requests. Runs
     // before the lookup so unknown emails are capped too (no existence leak).
-    let throttle_key = format!("{email} ip:{}", client_ip(&headers));
+    let throttle_key = format!("{email} ip:{}", client_ip(&state, &headers, &peer));
     if let Err(error) = precheck(&state, "forgot-password", &tenant_id, &throttle_key, now_ms).await
     {
         return respond_error(&error, &request_id);
     }
 
+    // Without a working link there is nothing to send, so no token is issued.
+    // Boot refuses a server that delivers email in this state, which leaves the
+    // ones that don't. Checked before the lookup, so the log can't tell whether
+    // the account exists.
+    let links = state
+        .email_router
+        .password_reset_links(state.config.public_url.as_deref());
+    if let Err(error) = &links {
+        tracing::warn!(
+            target: "frick.email",
+            code = %error.code,
+            message = %error.message,
+            "frick.email.password_reset_not_sent"
+        );
+    }
+
     // Indexed lookup by subject (FR-218). Only issue + send for a real account;
     // either way the response is an identical 200.
-    if let Ok(Some(account)) = state
-        .store
-        .accounts()
-        .read_by_identity(&tenant_id, &email)
-        .await
+    if let Ok(links) = links
+        && let Ok(Some(account)) = state
+            .store
+            .accounts()
+            .read_by_identity(&tenant_id, &email)
+            .await
     {
         let token = random_token(32);
         if let Ok(issued) = state
@@ -713,7 +733,10 @@ async fn email_forgot_password(
                 .send_password_reset_email(PasswordResetEmail {
                     tenant_id: tenant_id.clone(),
                     to: email.clone(),
-                    reset_url: reset_url(&issued.token),
+                    reset_url: links.link(&PasswordResetLink {
+                        tenant_id: &tenant_id,
+                        token: &issued.token,
+                    }),
                 })
                 .await;
         }
@@ -800,6 +823,7 @@ async fn email_reset_password(
 /// one is returned.
 async fn refresh(
     State(state): State<AppState>,
+    peer: Peer,
     headers: HeaderMap,
     Json(body): Json<RefreshBody>,
 ) -> Response {
@@ -817,7 +841,7 @@ async fn refresh(
         &state,
         "refresh",
         DEFAULT_TENANT_ID,
-        &client_ip(&headers),
+        &client_ip(&state, &headers, &peer),
         now_ms,
     )
     .await
@@ -1177,33 +1201,21 @@ fn email_local_part(email: &str) -> String {
     email.split('@').next().unwrap_or(email).to_string()
 }
 
-/// Build the reset-link URL the email carries. The Rust foundation has no
-/// app-supplied `resetUrl` builder (that is an app seam in the TS); the route
-/// embeds the token in a default `/auth/reset?token=…` path so the link is
-/// well-formed. FR-271 / an app hook can override the formatting at the router.
-fn reset_url(token: &str) -> String {
-    format!("/auth/email/reset?token={token}")
-}
+/// The socket peer. `None` when the router is served without connect info, which
+/// [`crate::boot::FrickServer::listen`] always provides.
+pub(crate) type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
 
-/// The client IP for FR-217 throttle keying. Mirrors the TS
-/// `clientIpFromRequest` (which reads the socket address); behind a proxy the
-/// real client is in `x-forwarded-for` (first hop) or `x-real-ip`. Falls back
-/// to `"unknown"` (the TS fallback) so a missing header still yields a stable,
-/// non-empty bucket suffix.
-pub(crate) fn client_ip(headers: &HeaderMap) -> String {
-    if let Some(forwarded) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-        let first = forwarded.split(',').next().unwrap_or("").trim();
-        if !first.is_empty() {
-            return first.to_string();
+/// The client IP for FR-217 throttle keying, by the
+/// [`trusted_client_ip`] rule: forwarded headers count only when they come from
+/// one of the `FRICK_TRUSTED_PROXIES`. Without a known peer nothing in the
+/// request can be trusted, so all such requests share the `"unknown"` bucket.
+pub(crate) fn client_ip(state: &AppState, headers: &HeaderMap, peer: &Peer) -> String {
+    match peer {
+        Some(Extension(ConnectInfo(peer))) => {
+            trusted_client_ip(headers, peer.ip(), &state.config.trusted_proxies).to_string()
         }
+        None => "unknown".to_string(),
     }
-    if let Some(real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-        let real = real.trim();
-        if !real.is_empty() {
-            return real.to_string();
-        }
-    }
-    "unknown".to_string()
 }
 
 /// A 400 `sync.protocolError` with a custom message.

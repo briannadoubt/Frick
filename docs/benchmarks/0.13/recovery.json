@@ -1,0 +1,103 @@
+{
+  "framework": "2d3dbc7",
+  "environment": "disposable local Docker",
+  "verification": [
+    {
+      "command": "frick verify app",
+      "ok": true,
+      "all": true,
+      "version": "0.13.0",
+      "checkedAt": 1797925357,
+      "appDigest": "0e63ee560f4178e3e7466e81645026c6ac541fc09492ff69a9b25f750935d10e",
+      "baselineDigest": "6bcedb28aa237f51fe95297f207efefcd9e467892d3ea7a6d262d5db60eb11af",
+      "checks": {
+        "starter": "passed",
+        "generated": "passed",
+        "backend": "passed",
+        "typescript": "passed",
+        "webTests": "passed",
+        "react": "passed",
+        "swiftui": "skipped",
+        "android": "skipped",
+        "localRuntime": "passed",
+        "sync.probeSdk": "passed",
+        "sync.sqlite": "passed",
+        "sync.postgres": "passed",
+        "offline.probeSdk": "passed",
+        "offline.sqlite": "passed",
+        "offline.postgres": "passed",
+        "access.sqlite": "passed",
+        "access.postgres": "passed",
+        "recovery.compatibility": "passed",
+        "recovery.probeSdk": "passed",
+        "recovery.sqlite": "passed",
+        "recovery.postgres": "passed"
+      }
+    },
+    {
+      "command": "frick verify readiness",
+      "ok": true,
+      "appDigest": "0e63ee560f4178e3e7466e81645026c6ac541fc09492ff69a9b25f750935d10e",
+      "liveDeploymentVerified": false,
+      "checks": {
+        "evidence": "passed",
+        "baseline": "passed",
+        "versions": "passed",
+        "starter": "passed",
+        "generated": "passed",
+        "backend": "passed",
+        "localRuntime": "passed",
+        "sync.sqlite": "passed",
+        "sync.postgres": "passed",
+        "offline.sqlite": "passed",
+        "offline.postgres": "passed",
+        "access.sqlite": "passed",
+        "access.postgres": "passed",
+        "recovery.compatibility": "passed",
+        "recovery.sqlite": "passed",
+        "recovery.postgres": "passed",
+        "typescript": "passed",
+        "webTests": "passed",
+        "react": "passed",
+        "environment": "passed"
+      }
+    },
+    {
+      "command": "frick verify recovery",
+      "ok": true,
+      "checks": {
+        "recovery.compatibility": "passed",
+        "recovery.probeSdk": "passed",
+        "recovery.sqlite": "passed",
+        "recovery.postgres": "passed"
+      }
+    }
+  ],
+  "restoredVolume": {
+    "snapshotWindowMs": 619,
+    "failedSamples": 0,
+    "observedOutageBoundMs": null,
+    "previousImage": true,
+    "candidateRejected": true,
+    "restoredRead": true,
+    "recoveryMs": 600,
+    "restoredWrite": true,
+    "duplicateRows": 0,
+    "originalReady": true
+  },
+  "cutover": {
+    "previous": "sha256:97020b373714b80a6e80cd29832328b1b22e3fe1cd01b40557863278b6641dbc",
+    "candidate": "sha256:90ee4480935baef71b13539a1097a4df13d1f6105a261b07e80c34f2852920ae",
+    "requests": 33,
+    "responses": {
+      "previous": 10,
+      "candidate": 11,
+      "unavailable": 1,
+      "restored": 11
+    },
+    "unavailable": 1,
+    "failureDetected": true,
+    "detectionToRecoveryMs": 6.3,
+    "observedOutageBoundMs": 72.2
+  }
+}

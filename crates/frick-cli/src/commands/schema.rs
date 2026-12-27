@@ -25,7 +25,7 @@ use frick_codegen::kotlin::generate_kotlin_artifact;
 use frick_codegen::swift::generate_swift_artifact;
 use frick_codegen::typescript::generate_typescript_bindings;
 use frick_protocol::{FrickSchema, foundation_schema};
-use frick_server::standalone::{SCHEMA_PATH_ENV, config_env, load_schema};
+use frick_server::standalone::{SCHEMA_PATH_ENV, config_env};
 use serde_json::json;
 
 use crate::argv::ParsedArgs;
@@ -182,7 +182,39 @@ pub(crate) fn active_schema() -> Result<FrickSchema, CliError> {
             export.to_string_lossy().into_owned(),
         );
     }
-    load_schema(&env).map_err(|err| CliError::failure("schema.invalid", err))
+    let Some(path) = env.get(SCHEMA_PATH_ENV).filter(|p| !p.trim().is_empty()) else {
+        return Ok(foundation_schema());
+    };
+    let file = if path == "schema.json"
+        || super::project::root()
+            .is_some_and(|r| r.join("schema.json") == std::path::Path::new(path))
+    {
+        "schema.json"
+    } else {
+        "FRICK_SCHEMA_PATH"
+    };
+    let raw = std::fs::read(path).map_err(|_| {
+        CliError::failure_with(
+            "schema.invalid",
+            "Cannot read schema export. Check the selected file.",
+            json!({"file":file}),
+        )
+    })?;
+    let schema: FrickSchema = serde_json::from_slice(&raw).map_err(|e| {
+        CliError::failure_with(
+            "schema.invalid",
+            "Invalid schema JSON. Correct the export at the indicated location.",
+            json!({"file":file,"line":e.line(),"column":e.column()}),
+        )
+    })?;
+    frick_protocol::validate_schema(&schema).map_err(|_| {
+        CliError::failure_with(
+            "schema.invalid",
+            "Schema validation failed. Check the source definitions and regenerate.",
+            json!({"file":file}),
+        )
+    })?;
+    Ok(schema)
 }
 
 fn schema_export(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {

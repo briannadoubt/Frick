@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-535",
+  "scenario": "project-manager",
+  "mode": "candidate",
+  "elapsedSeconds": 150,
+  "passed": true,
+  "tests": ["TypeScript noEmit", "Vite production build", "Playwright twice with two independent accounts on SQLite via frick dev. Alice assigned Plan to Bob and Bob completed it. Alice saw Done. Bob disconnected during two moves. Both observed Ship, Plan, Code with six events including one completion after reconnect. Revocation removed the project and changed authenticated GET from 200 to 404."],
+  "interventions": ["Replaced Playwright offline mode with explicit test socket closure because offline mode left the sync socket connected."],
+  "customInfrastructure": [],
+  "assumptions": ["Preinstalled unpublished 0.13.0 starter", "Trusted project editors can modify document history", "Owner refreshes Members before assigning newly joined users"],
+  "blockers": []
+}

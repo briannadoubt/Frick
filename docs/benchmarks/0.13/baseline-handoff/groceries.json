@@ -1,0 +1,12 @@
+{
+  "ticket": "FR-526",
+  "scenario": "groceries",
+  "mode": "baseline-handoff",
+  "elapsedSeconds": 87,
+  "passed": true,
+  "tests": ["tsc --noEmit", "Two isolated Chromium sessions read shared apples created with the old app", "Offline addition with aisle 4B visible to both clients after reconnect and reorder", "Purchase sync, no duplicate on second reconnect, revoked write denied (404)"],
+  "interventions": ["Added whitespace before the aisle after the initial exact label assertion failed, then reran successfully"],
+  "customInfrastructure": [],
+  "assumptions": ["Aisle is optional text entered on creation and omitted when blank in the existing shared document"],
+  "blockers": []
+}

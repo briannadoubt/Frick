@@ -1,0 +1,12 @@
+{
+  "ticket":"FR-523",
+  "scenario":"multiplayer-lobby",
+  "mode":"baseline",
+  "elapsedSeconds":120,
+  "passed":true,
+  "tests":["TypeScript noEmit","Vite production build","Playwright Chromium five local accounts over frick dev SQLite: private join and ready observed, Bob fresh login restored two players, non-host match mutation HTTP 403, fifth account invitation acceptance HTTP 403, host start replicated"],
+  "interventions":[],
+  "customInfrastructure":[],
+  "assumptions":["Readiness is advisory and writable by all members","Registration follows grant acceptance in a separate write","Starting leaves existing invitations valid"],
+  "blockers":[]
+}

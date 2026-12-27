@@ -168,9 +168,21 @@ def rehearse():
             recovered = query("/auth/login", {"identity": handle, "password": password})
             rows = query("/objects?type=Item", session=recovered["sessionToken"])["data"]
             assert [r["title"] for r in rows].count(record) == 1
+            recovered_ms = round(1000 * (time.monotonic() - start))
+            # Retry a synthetic PUT on the previous image. Keep the session off argv.
+            added = secrets.token_hex(12)
+            for _ in range(2):
+                docker("exec", "-i", stage, "curl", "-fsS", "--max-time", "3", "-X", "PUT",
+                       "-H", "@-", "-H", "Content-Type: application/json",
+                       "--data-binary", json.dumps({"title": added, "done": False}),
+                       "http://127.0.0.1:4099/objects/Item/" + added,
+                       data=("Authorization: Bearer " + recovered["sessionToken"]).encode())
+            rows = query("/objects?type=Item", session=recovered["sessionToken"])["data"]
+            for title in (record, added):
+                assert [r["title"] for r in rows].count(title) == 1
             print(json.dumps({"snapshotWindowMs": snapshot_window_ms, "failedSamples":len(down),
                               "observedOutageBoundMs":outage, "previousImage":rollback!=image, "candidateRejected": True, "restoredRead": True,
-                              "recoveryMs": round(1000 * (time.monotonic() - start)),
+                              "recoveryMs": recovered_ms, "restoredWrite": True, "duplicateRows": 0,
                               "originalReady": call("/ready")["status"] == "ready"}), file=sys.stderr)
         finally:
             docker("rm", "-fv", stage)

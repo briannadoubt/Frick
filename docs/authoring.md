@@ -1,8 +1,74 @@
 # App authoring
 
+## Create and run a starter
+
+From a trusted parent directory run `frick init inventory --dev`. This requires a new destination. It defaults to React and SQLite, installs dependencies with pnpm lifecycle scripts disabled, runs the generated Rust schema, starts the installed frick-server and reports the API, readiness and browser URLs. Use `--clients none` for a backend only. Use `--port 0` for an available local port. Add `--check` to preview prerequisites without creating the app. Press Ctrl-C to stop both processes. Restart with `frick dev` inside the new directory. Keep `.frick/local` private. If installation fails, fix registry access and run `pnpm install` and `frick dev` in the generated directory. Plain `frick init` remains scaffold-only.
+
 The CLI defaults to the matching Git release tag for Rust and exact versions for npm. The app version is independent. Commit the generated Cargo and pnpm lockfiles. The first build needs network access. For local framework changes or before a new tag exists, use `--crate-deps path` with the checkout available. Use `--crates-dir` for a custom checkout.
 
-Install this branch’s CLI and server together from the Frick checkout. The published 0.10.0 CLI predates portable defaults and needs the checkout. The portable template has been tested against the 0.10.0 framework tag.
+## Prebuilt tools
+
+For a stable release with binary assets, use its exact tag and matching installer.
+The first planned release is 0.13.0. Version 0.12.0 requires the source build below.
+The release workflow targets macOS, glibc Linux (Ubuntu 24.04 build
+host) and Windows, each on x86-64 and ARM64. Check the release for
+the matching archive and SHA-256 file before installing.
+
+### macOS and Linux
+
+Use Bash, curl, tar and either sha256sum or shasum.
+
+```sh
+version=0.13.0
+curl -fsSL "https://raw.githubusercontent.com/briannadoubt/Frick/$version/scripts/install.sh" -o install-frick.sh &&
+  bash install-frick.sh "$version"
+export PATH="$HOME/.local/share/frick/bin:$PATH"
+frick --version
+frick-server --version
+```
+
+Review the downloaded script before running it if desired. Set
+`FRICK_INSTALL_DIR` to an absolute dedicated directory to override the default
+and add its `bin` directory to PATH. The installer does not edit shell profiles.
+It checks the archive against the SHA-256 file from the same GitHub release,
+then checks both executable versions before switching the bin symlink. This
+detects corruption and relies on GitHub for the authenticity of both files.
+Rerun with a different published version to upgrade or switch back.
+Older bundles remain available in the installation directory.
+
+### Windows
+
+Use PowerShell 7 on a native x64 or ARM64 machine. Download and review
+the pinned script before running it.
+
+```powershell
+$version = '0.13.0'
+Invoke-WebRequest "https://raw.githubusercontent.com/briannadoubt/Frick/$version/scripts/install.ps1" -OutFile install.ps1
+$tools = ./install.ps1 $version
+$env:Path = "$tools;$env:Path"
+frick --version
+frick-server --version
+```
+
+The script verifies the ZIP checksum and both executable versions and
+returns the directory under `$env:LOCALAPPDATA\Frick`. Set
+`FRICK_INSTALL_DIR` to use another absolute location. Select a different
+version by rerunning the commands with its tag. PATH changes last for
+the current session. Use native .exe tools for Windows starter preflight,
+including python3.exe and pnpm.exe.
+
+### Starter toolchain
+
+The prebuilt tools remove the framework compilation step. The generated
+app still defines its schema in Rust. During development the supervisor
+runs `cargo run` to export that schema and regenerate typed clients.
+Keep Cargo, Python 3 and frick-server on PATH. React also needs Node and
+pnpm. A Cargo-free starter would need an alternative schema authoring
+and generation path with the same validation and SDK outputs.
+
+## Source build
+
+Install the CLI and server together from a matching Frick checkout.
 
 ```sh
 cargo install --locked --path crates/frick-cli
@@ -17,6 +83,16 @@ cd inventory
 frick scaffold object Warehouse
 cargo run -- serve
 ```
+
+Before creating a starter, run `frick init inventory --clients react --check`
+from the parent directory. Use the same client, storage and port flags you
+intend to use for creation. This validates target paths and schema, looks
+for executables in absolute PATH entries, checks the local environment and
+briefly binds the loopback port. It creates no files and runs no tools.
+It does not check tool versions, Docker daemon availability, package network
+access or native SDKs. Missing tools and busy ports return
+`init.prerequisites` with `error.details.fixes`. Correct the problems and
+repeat the check. Omit `--check` to create the starter.
 
 Visit `http://127.0.0.1:4099/ready` for readiness and `http://127.0.0.1:4099/schema` for the active schema. The default port comes from `frick init --port`. Set `FRICK_PORT` to override it at startup.
 
@@ -46,7 +122,7 @@ Use `frick init inventory --agents all` or choose `codex,claude,cursor` individu
 
 Run `frick inspect app` for the same local report as `frick context`. Use `frick explain sharing` for prerequisites and checks or `frick examples sharing --platform swift` for source. Topics include `auth`, `sharing` and `offline`. Omit the platform to see TypeScript, Swift and Kotlin together. These examples ship with the CLI and require a configured client. Maintainers can compile all nine with `scripts/check-cli-examples.sh`.
 
-Use `frick capabilities` for versioned JSON describing the installed CLI, linked framework, protocol, SDK surfaces, command inputs and possible permissions. Permissions describe potential effects, not granted access. Boolean options are bare switches. The SDK matrix describes this release. It does not inspect external package installations.
+Run `frick --version` or `frick-server --version` for a single line with the binary name and version. Both accept `-V`. Use `frick capabilities` for versioned JSON describing the installed CLI, linked framework, protocol, SDK surfaces, command inputs and possible permissions. Permissions describe potential effects, not granted access. Boolean options are bare switches. The SDK matrix describes this release. It does not inspect external package installations.
 
 Run `frick context` anywhere under the app root. It reads the local schema export, ignores environment overrides for that export, and lists editable and generated files. It does not run the app, open a database or contact a service. Missing or invalid exports have a null schema. A newer source timestamp signals possible drift. Only `frick verify generated` checks the bytes. Review the app before running suggested commands that execute project code.
 
@@ -214,10 +290,6 @@ createFrickServer({
     ],
     email: {
       minPasswordLength: 12,
-      onPasswordResetRequested: async ({ email, tenantId, token }) => {
-        const resetUrl = `https://app.example/reset-password?token=${token}`;
-        await appMailer.sendPasswordReset({ tenantId, to: email, resetUrl });
-      },
     },
     userObject: {
       type: "User",
@@ -258,9 +330,10 @@ Supported routes:
   enumeration by returning `invalid_credentials` for unknown emails and bad
   passwords, and mints a session for valid credentials.
 - `POST /auth/email/forgot-password` accepts `{ email }`, always returns
-  `{ ok: true }`, and calls `email.onPasswordResetRequested` only when the
-  address exists. The hook receives the raw single-use reset token so app code
-  can compose its own reset URL and dispatch email.
+  `{ ok: true }`, and emails a reset link only when the address exists. The app
+  supplies the page the link opens, at `/auth/email/reset` below
+  `FRICK_PUBLIC_URL` or wherever `EmailRouter::with_password_reset_url` points.
+  See [password-reset links](operations.md#password-reset-links).
 - `POST /auth/email/reset-password` accepts `{ token, password }`, enforces
   `minPasswordLength`, consumes the reset token, changes the password, and
   deletes active sessions for that user.

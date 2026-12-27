@@ -77,7 +77,8 @@ pub use diagnostics::{
 };
 pub use email::{
     EmailError, EmailKind, EmailMessage, EmailRouter, FrickEmailAdapter, NoopEmailAdapter,
-    RecordingEmailAdapter, ResendEmailAdapter,
+    PASSWORD_RESET_PATH, PasswordResetLink, PasswordResetUrlBuilder, RecordingEmailAdapter,
+    ResendEmailAdapter,
 };
 pub use error::{LimitKind, ServerError};
 pub use frick_mcp::ObjectPermissions as McpObjectPermissions;

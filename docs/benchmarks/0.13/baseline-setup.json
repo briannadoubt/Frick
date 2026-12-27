@@ -1,0 +1,47 @@
+{
+  "mode": "scripted-setup",
+  "agentMeasured": false,
+  "cases": [
+    {
+      "case": "groceries",
+      "initMs": 625,
+      "setupWithBuildMs": 21344,
+      "targetReused": false
+    },
+    {
+      "case": "contractor-crm",
+      "initMs": 38,
+      "setupWithBuildMs": 5468,
+      "targetReused": true
+    },
+    {
+      "case": "multiplayer-lobby",
+      "initMs": 12,
+      "setupWithBuildMs": 5688,
+      "targetReused": true
+    },
+    {
+      "case": "inventory",
+      "initMs": 28,
+      "setupWithBuildMs": 8816,
+      "targetReused": true
+    },
+    {
+      "case": "project-manager",
+      "initMs": 18,
+      "setupWithBuildMs": 5646,
+      "targetReused": true
+    }
+  ],
+  "tools": {
+    "pnpm": "10.0.0",
+    "node": "v26.0.0",
+    "cargo": "cargo 1.95.0 (f2d3ce0bd 2026-03-21) (Homebrew)"
+  },
+  "cache": "shared package caches, new Cargo target reused across cases",
+  "source": "published",
+  "commit": "25be99bfc1a329eefcbc6f27dba59e80ca55b51d",
+  "tarball": "https://registry.npmjs.org/@fricken/client/-/client-0.12.0.tgz",
+  "version": "0.12.0",
+  "integrity": "sha512-IB8c5C8SlZI5+489N4PR9r8c4uK4Mxjmoz3ft8ajOgTKOssIHzdAdrDeRbB4Dc+STnNTG/tPc6EibOURvmLbuQ=="
+}

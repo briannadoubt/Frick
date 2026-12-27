@@ -10,7 +10,7 @@ plugins {
 
 // Single source of truth for the published Maven coordinate. Bumped in
 // lockstep with the framework version; see CHANGELOG.md.
-val frickVersion = "0.12.0"
+val frickVersion = "0.13.0"
 
 android {
     namespace = "dev.frick.client"

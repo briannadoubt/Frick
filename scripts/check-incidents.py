@@ -19,7 +19,7 @@ def cli(*args, payload=None):
 
 with tempfile.TemporaryDirectory() as tmp:
     os.chdir(tmp)
-    cli("init", "drill", "--no-install")
+    cli("init", "drill", "--no-install", "--crate-deps", "path")
     os.chdir("drill")
     subprocess.run(["cargo", "run", "--quiet"], check=True, env=env)
     flags = ["--db-path", str(Path.cwd() / "drill.sqlite"), "--env", "development"]
@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory() as tmp:
                        (datetime.now(timezone.utc).isoformat(), kind, tenant, json.dumps(fields)))
 
         event("http.request", status=200, failedJobs=1)
+        event("http.request", status=409, mutationId="PRIVATE")
         event("http.request", status=403, mutationId="PRIVATE", policy="deny")
         event("sync.failed", clientRevision=2, minimumClientRevision=3, lagMs=5000, connected=False)
         event("job.failed", failedJobs=1, utilizationPercent=85)
@@ -39,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
         event("job.failed", tenant=None, failedJobs=8)
     report = cli("inspect", "diagnostics", *flags)
     assert "SENSITIVE" not in json.dumps(report)
-    assert len(report["recentErrors"]) == 6
+    assert len(report["recentErrors"]) == 7
     Path("report.json").write_text(json.dumps(report))
 
     def diagnose(tenant, trace):
@@ -53,10 +54,11 @@ with tempfile.TemporaryDirectory() as tmp:
         return result
 
     incident = diagnose("demo", "trace-one")
-    assert incident["matched"] == 3 and incident["mutationObserved"]
+    assert len(incident["timeline"]) == 4 and any(row.get("status") == 409 for row in incident["timeline"])
+    assert incident["matched"] == 4 and incident["mutationObserved"]
     assert {f["code"] for f in incident["findings"] if f["next"]} == {
-        "worker.failed", "access.denied", "sync.lag", "capacity.high", "sync.disconnected", "client.outdated"}
+        "mutation.conflict", "worker.failed", "access.denied", "sync.lag", "capacity.high", "sync.disconnected", "client.outdated"}
     assert diagnose("demo", "trace-two")["state"] == "inconclusive"
     assert diagnose("other", "trace-one")["matched"] == 1
     assert diagnose("unknown", "trace-one")["state"] == "missing"
-    print("Persisted incident, six findings, tenant/trace isolation and read-only MCP parity passed")
+    print("Persisted incident, seven findings, tenant/trace isolation and read-only MCP parity passed")

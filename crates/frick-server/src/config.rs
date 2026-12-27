@@ -370,6 +370,9 @@ pub struct FrickConfig {
     pub session_ttl_seconds: f64,
     pub host: String,
     pub port: u16,
+    /// The externally-reachable URL (`FRICK_PUBLIC_URL`). Password-reset links
+    /// start with it, so a server that delivers email requires it unless the app
+    /// builds the links ([`crate::email::EmailRouter::with_password_reset_url`]).
     pub public_url: Option<String>,
     pub allowed_origins: Vec<AllowedOrigin>,
     pub db_driver: DbDriver,
@@ -402,9 +405,10 @@ pub struct FrickConfig {
     /// `tenantWide` to opt back into legacy allow-all-in-tenant reads.
     pub object_visibility_mode: ObjectVisibilityMode,
     /// Trusted reverse-proxy CIDRs (`FRICK_TRUSTED_PROXIES`, FR-303). When the
-    /// immediate socket peer is inside one of these, `X-Forwarded-For` is
-    /// trusted for the client IP / rate-limit key; otherwise the raw peer is
-    /// used. Empty ⇒ never trust `X-Forwarded-For`. App routes read this via
+    /// immediate socket peer is inside one of these, the last `X-Forwarded-For`
+    /// hop outside them is the client IP / rate-limit key; otherwise the raw
+    /// peer is used. Empty ⇒ never trust `X-Forwarded-For`. The built-in auth
+    /// limits and app routes read this via
     /// [`crate::client_ip::trusted_client_ip`].
     pub trusted_proxies: Vec<IpCidr>,
     pub calls_media_plane: CallsMediaPlane,

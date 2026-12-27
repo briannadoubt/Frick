@@ -73,7 +73,7 @@ fn read_options(parsed: &ParsedArgs) -> Result<InitOptions, CliError> {
         return Err(CliError::usage_with(
             "frick init requires a target <directory>",
             json!({
-                "usage": "frick init <directory> [--name <name>] [--port <port>] [--version <ver>] [--no-install] [--clients typescript,react,swiftui,android|none] [--storage sqlite|postgres] [--auth password|demo] [--features items,mcp] [--crate-deps git|path|version] [--no-typescript] [--agents all|codex,claude,cursor] [--mcp]"
+                "usage": "frick init <directory> [--check] [--dev] [--name <name>] [--port <port>] [--version <ver>] [--no-install] [--clients typescript,react,swiftui,android|none] [--storage sqlite|postgres] [--auth password|demo] [--features items,mcp] [--crate-deps git|path|version] [--no-typescript] [--agents all|codex,claude,cursor] [--mcp]"
             }),
         ));
     };
@@ -92,9 +92,10 @@ fn read_options(parsed: &ParsedArgs) -> Result<InitOptions, CliError> {
         match port_flag.parse::<u16>() {
             Ok(value) => port = u32::from(value),
             _ => {
-                return Err(CliError::usage(format!(
-                    "--port must be an integer in [0, 65535], got {port_flag}"
-                )));
+                return Err(CliError::usage_with(
+                    "--port must be an integer in [0, 65535]",
+                    json!({"field":"--port"}),
+                ));
             }
         }
     }
@@ -120,7 +121,20 @@ fn read_options(parsed: &ParsedArgs) -> Result<InitOptions, CliError> {
         || parsed.flag_str("typescript") == Some("false")
         || matches!(parsed.flags.get("typescript"), Some(FlagValue::Bool(false))));
 
-    let settings = super::starter::settings(parsed, &app_name, port, typescript)?;
+    let mut starter = parsed.clone();
+    if parsed.flag_bool_present("dev") {
+        if parsed.flag_present("no-install") || parsed.flag_present("skip-schema-check") {
+            return Err(CliError::usage(
+                "--dev requires installation and schema checks",
+            ));
+        }
+        if typescript && !parsed.flag_present("clients") {
+            starter
+                .flags
+                .insert("clients".into(), FlagValue::Str("react".into()));
+        }
+    }
+    let settings = super::starter::settings(&starter, &app_name, port, typescript)?;
     let typescript = settings["clients"]
         .as_array()
         .is_some_and(|items| items.iter().any(|v| v == "typescript" || v == "react"));
@@ -300,8 +314,138 @@ fn validate_starter(opts: &InitOptions, init_vars: &InitVariables) -> Result<Val
     Ok(schema_record)
 }
 
+// Inspect PATH without executing any tools from an untrusted working directory.
+fn available(name: &str) -> bool {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|dir| {
+        if !dir.is_absolute() {
+            return false;
+        }
+        #[cfg(windows)]
+        let name = format!("{name}.exe");
+        let Ok(meta) = dir.join(name).metadata() else {
+            return false;
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            meta.is_file() && meta.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(not(unix))]
+        meta.is_file()
+    })
+}
+
+fn check_local_start(opts: &InitOptions) -> Result<Value, CliError> {
+    let mut tools = vec!["cargo", "python3", "frick-server"];
+    if opts.typescript {
+        tools.extend(["node", "pnpm"]);
+    }
+    if opts.settings["storage"] == "postgres" {
+        tools.push("docker");
+    }
+    let missing: Vec<_> = tools
+        .iter()
+        .filter(|name| !available(name))
+        .copied()
+        .collect();
+    let port = match std::env::var("FRICK_PORT") {
+        Ok(value) => value
+            .parse::<u16>()
+            .map_err(|_| CliError::usage("FRICK_PORT must be 0-65535"))?,
+        Err(_) => u16::try_from(opts.port).map_err(|_| CliError::usage("Invalid port"))?,
+    };
+    let port_available = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok();
+    let local_env = matches!(
+        std::env::var("FRICK_ENV").as_deref(),
+        Ok("development" | "test") | Err(std::env::VarError::NotPresent)
+    );
+    let mut fixes = Vec::new();
+    if !missing.is_empty() {
+        fixes.push(format!(
+            "Install {} and add them to PATH",
+            missing.join(", ")
+        ));
+    }
+    let requires_fixed_port = opts.mcp
+        || ["swiftui", "android"]
+            .iter()
+            .any(|client| super::starter::selected(&opts.settings, client));
+    if requires_fixed_port && u32::from(port) != opts.port {
+        fixes.push(
+            "Unset FRICK_PORT and choose a matching fixed --port for native clients or MCP"
+                .to_owned(),
+        );
+    }
+    if !port_available && requires_fixed_port {
+        fixes.push(format!(
+            "Port {port} is unavailable. Choose a free fixed --port"
+        ));
+    } else if !port_available {
+        fixes.push(format!(
+            "Port {port} is unavailable. Set FRICK_PORT=0 to select a free port"
+        ));
+    }
+    if !local_env {
+        fixes.push("Use FRICK_ENV=development for local services".to_owned());
+    }
+    let result = json!({"ok": fixes.is_empty(), "command":"frick init --check",
+        "directory":opts.directory, "requiredTools":tools, "missingTools":missing,
+        "port":port, "portAvailable":port_available, "localEnvironment":local_env,
+        "fixes":fixes, "filesWritten":false});
+    if !fixes.is_empty() {
+        return Err(CliError::failure_with(
+            "init.prerequisites",
+            fixes.join(". "),
+            result,
+        ));
+    }
+    Ok(result)
+}
+
+fn check_destination(opts: &InitOptions) -> Result<(), CliError> {
+    let dir = &opts.directory;
+    let mut targets = vec!["Cargo.toml", "src/main.rs", ".gitignore", "README.md"];
+    if opts.typescript {
+        targets.extend([
+            "package.json",
+            "tsconfig.json",
+            "frick.config.json",
+            "src/schema.ts",
+            "src/server.ts",
+            "tests/smoke.test.ts",
+        ]);
+    }
+    targets.extend(opts.extra_files.iter().map(|(name, _)| *name));
+    if dir.is_symlink() || dir.ancestors().any(|p| p.exists() && !p.is_dir()) {
+        return Err(CliError::refused_with(
+            "Choose a directory outside existing files and avoid a symlink destination",
+            json!({"path":dir}),
+        ));
+    }
+    for target in targets {
+        let path = dir.join(target);
+        if path.symlink_metadata().is_ok()
+            || path
+                .ancestors()
+                .skip(1)
+                .take_while(|p| *p != dir)
+                .any(|p| p.is_symlink() || (p.exists() && !p.is_dir()))
+        {
+            return Err(CliError::refused_with(
+                format!("Refusing to overwrite existing file: {}", path.display()),
+                json!({"path":path}),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// `initCommand`.
-pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliError> {
+pub fn init_command(
+    parsed: &ParsedArgs,
+    out: &mut Output,
+    standalone: bool,
+) -> Result<i32, CliError> {
     let opts = read_options(parsed)?;
     let crate_name = crate_name_from(&opts.app_name);
     let init_vars = InitVariables {
@@ -317,33 +461,24 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
     let schema_record = validate_starter(&opts, &init_vars)?;
     let mut created: Vec<String> = Vec::new();
 
+    check_destination(&opts)?;
     let dir = &opts.directory;
-    let mut targets = vec!["Cargo.toml", "src/main.rs", ".gitignore", "README.md"];
-    if opts.typescript {
-        targets.extend([
-            "package.json",
-            "tsconfig.json",
-            "frick.config.json",
-            "src/schema.ts",
-            "src/server.ts",
-            "tests/smoke.test.ts",
-        ]);
+    let start = parsed.flag_bool_present("dev");
+    if start && (dir.exists() || !dir.parent().is_some_and(Path::is_dir)) {
+        return Err(CliError::refused(
+            "Use a new directory under an existing parent for --dev",
+        ));
     }
-    targets.extend(opts.extra_files.iter().map(|(name, _)| *name));
-    for target in targets {
-        let path = dir.join(target);
-        if path.symlink_metadata().is_ok()
-            || path
-                .ancestors()
-                .skip(1)
-                .take_while(|p| *p != dir)
-                .any(|p| p.is_symlink() || (p.exists() && !p.is_dir()))
-        {
-            return Err(CliError::refused_with(
-                format!("Refusing to overwrite existing file: {}", path.display()),
-                json!({"path":path}),
-            ));
+    if start || parsed.flag_bool_present("check") {
+        let report = check_local_start(&opts)?;
+        if parsed.flag_bool_present("check") {
+            out.emit(&report);
+            return Ok(EXIT_OK);
         }
+        // Never auto-execute code in a pre-existing destination.
+        fs::create_dir(dir).map_err(|_| {
+            CliError::refused("Choose a new directory under an existing writable parent for --dev")
+        })?;
     }
     // The Rust crate is the source of truth.
     write_rust_scaffold(dir, &init_vars, &mut created)?;
@@ -361,6 +496,9 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
 
     for (file, body) in &opts.extra_files {
         write_file_fresh(&dir.join(file), body, &mut created)?;
+    }
+    if start {
+        return launch_starter(&opts, standalone, out);
     }
     let mcp_config: Option<Value> = if opts.mcp {
         Some(create_mcp_client_config(&McpClientOptions {
@@ -404,4 +542,34 @@ pub fn init_command(parsed: &ParsedArgs, out: &mut Output) -> Result<i32, CliErr
     out.emit(&Value::Object(record));
 
     Ok(EXIT_OK)
+}
+
+fn launch_starter(opts: &InitOptions, standalone: bool, out: &mut Output) -> Result<i32, CliError> {
+    if opts.typescript {
+        let installed = std::process::Command::new("pnpm")
+            .args([
+                "install",
+                "--ignore-workspace",
+                "--ignore-scripts",
+                "--prefer-offline",
+            ])
+            .current_dir(&opts.directory)
+            .stdout(std::process::Stdio::null())
+            .status();
+        if !installed.is_ok_and(|status| status.success()) {
+            return Err(CliError::failure_with(
+                "init.install",
+                "Starter created. Check registry access, then run pnpm install and frick dev inside it.",
+                json!({"directory":opts.directory,"filesWritten":true}),
+            ));
+        }
+    }
+    super::dev::supervise(
+        &opts.directory,
+        opts.settings["storage"].as_str().unwrap_or("sqlite"),
+        super::starter::selected(&opts.settings, "react"),
+        false,
+        standalone,
+        out,
+    )
 }

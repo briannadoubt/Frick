@@ -11,7 +11,7 @@ if [[ $# == 1 ]]; then
   url=https://github.com/briannadoubt/Frick.git
   test "$(git rev-parse "refs/tags/$version^{commit}")" = "$(git rev-parse HEAD)"
 else
-  version=0.12.0
+  version=$(node -p "require('./packages/client/package.json').version")
   url="file://$tmp/Frick"
   mkdir "$tmp/Frick"
   git archive HEAD Package.swift packages/swift/Sources packages/design-swift/Sources \

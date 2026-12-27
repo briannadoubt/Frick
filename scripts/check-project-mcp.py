@@ -22,7 +22,7 @@ def rpc(options, calls):
 
 with tempfile.TemporaryDirectory() as tmp:
     os.chdir(tmp)
-    cli("init", "bridge", "--no-install")
+    cli("init", "bridge", "--no-install", "--crate-deps", "path")
     os.chdir("bridge")
     subprocess.run(["cargo", "run", "--quiet"], check=True)
     reads = [("frick_context", {}), ("frick_schema", {}), ("frick_capabilities", {})]

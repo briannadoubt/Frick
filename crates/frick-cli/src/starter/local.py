@@ -236,6 +236,9 @@ def main():
             server = launch(env)
             ready(server, endpoint)
             probe_sync(endpoint, "read", record_id)
+            if args.restore_cli:
+                # A restored store must accept new authenticated writes too.
+                probe_sync(endpoint, "write", secrets.token_hex(12))
         record = {"ok": True, "command": "dev", "profile": profile, "url": endpoint,
                   "ready": endpoint + "/ready", "schema": endpoint + "/schema",
                   "diagnostics": ".frick/local/server.log", "storage": CONFIG["storage"],
@@ -329,7 +332,8 @@ def main():
                 except OSError:
                     print(json.dumps({"ok": False, "state": "disconnected", "remedy": "Check the local process"}), flush=True)
         elif not args.check:
-            print(json.dumps({**record, "started": True}), flush=True)
+            print(json.dumps({**record, "started": True, "directory": str(Path.cwd()),
+                              "shutdown": "Press Ctrl-C or send SIGTERM to the supervisor"}), flush=True)
             while server.poll() is None and (not web or web.poll() is None):
                 time.sleep(.25)
             raise SystemExit("A service exited. Check .frick/local logs.")

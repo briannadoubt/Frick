@@ -1,0 +1,12 @@
+{
+ "ticket":"FR-525",
+ "scenario":"project-manager",
+ "mode":"baseline",
+ "elapsedSeconds":94,
+ "passed":true,
+ "tests":["TypeScript noEmit","Two Chromium accounts connected to local Frick, assigned and completed one task, observed live done and one completion","Reordered three tasks twice, disconnected and signed back in, checked identical order and seven events including one completion","Revocation removed project live and authenticated direct read changed from 200 to 404"],
+ "interventions":[],
+ "customInfrastructure":[],
+ "assumptions":["Trusted editors can replace document contents including activity history","Reconnection tested with a fresh login","Assignment uses member user IDs"],
+ "blockers":[]
+}

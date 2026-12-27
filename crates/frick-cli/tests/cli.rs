@@ -1800,3 +1800,74 @@ async fn multi_client_starter_produces_one_app_and_distinct_android_bindings() {
             .contains("package dev.frick.starter.generated")
     );
 }
+
+#[tokio::test]
+async fn version_flags_are_standalone() {
+    for flag in ["--version", "-V"] {
+        let result = run_cli(&[flag]).await;
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(
+            result.stdout,
+            concat!("frick ", env!("CARGO_PKG_VERSION"), "\n")
+        );
+        assert!(result.stderr.is_empty());
+    }
+    assert_ne!(run_cli(&["help", "--version"]).await.exit_code, 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn init_checks_prerequisites_without_writes_or_tool_execution() {
+    use std::{net::TcpListener, os::unix::fs::symlink, process::Command};
+    let temp = TempDir::new().unwrap();
+    let app = temp.path().join("inventory");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_frick"))
+            .current_dir(temp.path())
+            .env_clear()
+            .env("PATH", temp.path())
+            .args(["init", "inventory", "--check"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let failure = run(&[
+        "--port",
+        &port,
+        "--storage",
+        "postgres",
+        "--clients",
+        "react",
+    ]);
+    assert_eq!(failure.status.code(), Some(1));
+    let err: Value = serde_json::from_slice(&failure.stderr).unwrap();
+    assert_eq!(err["error"]["code"], "init.prerequisites");
+    let details = &err["error"]["details"];
+    assert_eq!(details["portAvailable"], false);
+    assert_eq!(
+        details["missingTools"],
+        json!(["cargo", "python3", "frick-server", "node", "pnpm", "docker"])
+    );
+    assert!(!app.exists());
+    for name in ["cargo", "python3", "frick-server"] {
+        symlink(
+            if std::path::Path::new("/usr/bin/false").exists() {
+                "/usr/bin/false"
+            } else {
+                "/bin/false"
+            },
+            temp.path().join(name),
+        )
+        .unwrap();
+    }
+    let result = run(&["--clients", "none", "--port", "0"]);
+    assert!(result.status.success(), "{result:?}");
+    let record: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(record["filesWritten"], false);
+    assert!(!app.exists());
+    std::fs::write(&app, "existing").unwrap();
+    assert_eq!(run(&[]).status.code(), Some(3));
+    assert_eq!(std::fs::read_to_string(app).unwrap(), "existing");
+}

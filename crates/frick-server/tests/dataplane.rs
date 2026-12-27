@@ -1421,3 +1421,90 @@ async fn shared_writes_follow_current_owner_and_grant() {
     assert_eq!(row["version"], 2);
     server.close().await;
 }
+
+#[tokio::test]
+async fn local_failure_trace() {
+    use frick_server::jobs::{JobWorker, JobWorkerOptions, StoreProvider};
+    use frick_store::stores::job::{EnqueueInput, epoch_ms_to_iso};
+    let mut seams = BootSeams::production();
+    seams.policy_hooks = vec![Arc::new(DenyTypeWrites {
+        object_type: "Note",
+    })];
+    let boot = create_frick_server_with_seams(test_config(), test_schema(), seams)
+        .await
+        .unwrap();
+    let state = Arc::clone(&boot.state);
+    let worker = JobWorker::new(JobWorkerOptions {
+        store: Arc::clone(&state) as Arc<dyn StoreProvider>,
+        registry: Arc::clone(&boot.jobs),
+        worker_id: "trace-test".into(),
+        poll_interval_ms: None,
+        claim_batch_size: None,
+    })
+    .with_trace_id(|row| row.payload.as_str()?.parse().ok());
+    let mut server = TestServer::serve(Arc::clone(&state), boot).await;
+    let auth = bearer(&server.login("user-ada").await);
+    let trace = uuid::Uuid::new_v4().to_string();
+    let headers = [
+        ("Authorization", auth.as_str()),
+        ("X-Frick-Trace-Id", trace.as_str()),
+        ("X-Frick-Client-Revision", "1"),
+    ];
+    let create = r#"{"operation":"create","fields":{"body":"sensitive-text"}}"#;
+    let update =
+        r#"{"operation":"update","expectedVersion":987,"fields":{"body":"sensitive-text"}}"#;
+    for (kind, body, status) in [
+        ("OwnedNote", create, 201),
+        ("OwnedNote", update, 409),
+        ("Note", create, 403),
+    ] {
+        let response = server
+            .request(
+                "POST",
+                &format!("/objects/{kind}/private-id/mutate"),
+                &headers,
+                body,
+            )
+            .await;
+        assert_eq!(response.status, status, "{}", response.body);
+    }
+    let now = 1_700_000_000_000;
+    state
+        .store
+        .enqueue_job(EnqueueInput {
+            tenant_id: "_default".into(),
+            app_id: None,
+            job_type: "private-job".into(),
+            payload: frick_protocol::Value::from(trace.as_str()),
+            idempotency_key: None,
+            available_at: Some(epoch_ms_to_iso(now)),
+            max_attempts: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(worker.poll_once(now).await, 1);
+    let report = frick_server::assemble_diagnostics_snapshot(
+        &state.store,
+        &state.schema,
+        &frick_server::AssembleDiagnosticsOptions::default(),
+    )
+    .await;
+    let events = report["recentErrors"].as_array().unwrap();
+    let joined: Vec<_> = events
+        .iter()
+        .filter(|e| e["tenantId"] == "_default" && e["context"]["traceId"] == trace)
+        .map(|e| &e["context"])
+        .collect();
+    assert_eq!(joined.len(), 3, "{events:?}");
+    assert!(
+        joined
+            .iter()
+            .any(|e| e["status"] == 409 && e["clientRevision"] == 1)
+    );
+    assert!(joined.iter().any(|e| e["status"] == 403));
+    assert!(joined.iter().any(|e| e["failedJobs"] == 1));
+    for private in ["private-id", "private-job", "sensitive-text", auth.as_str()] {
+        assert!(!format!("{joined:?}").contains(private));
+    }
+    server.close().await;
+}

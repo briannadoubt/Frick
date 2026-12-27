@@ -61,13 +61,23 @@ pub struct JobWorker {
     worker_id: String,
     poll_interval_ms: u64,
     claim_batch_size: i64,
+    trace_id: Option<fn(&JobRow) -> Option<uuid::Uuid>>,
 }
 
 impl JobWorker {
+    /// Opt in to a trusted application-specific correlation key. The worker
+    /// never guesses which fields in an arbitrary payload are safe to log.
+    #[must_use]
+    pub fn with_trace_id(mut self, resolve: fn(&JobRow) -> Option<uuid::Uuid>) -> Self {
+        self.trace_id = Some(resolve);
+        self
+    }
+
     /// Build a worker from options.
     #[must_use]
     pub fn new(options: JobWorkerOptions) -> Self {
         Self {
+            trace_id: None,
             store: options.store,
             registry: options.registry,
             worker_id: options.worker_id,
@@ -214,7 +224,11 @@ impl JobWorker {
         now_ms: i64,
     ) {
         let job_id = job.id;
-        let fields = serde_json::json!({"traceId":format!("job-{job_id}"),"failedJobs":1,"attempt":job.attempt_count,"retryable":retryable});
+        let trace = self
+            .trace_id
+            .and_then(|resolve| resolve(job))
+            .map_or_else(|| format!("job-{job_id}"), |id| id.to_string());
+        let fields = serde_json::json!({"traceId":trace,"failedJobs":1,"attempt":job.attempt_count,"retryable":retryable});
         store
             .devtools_events()
             .record(
